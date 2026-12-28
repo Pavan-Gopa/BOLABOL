@@ -103,7 +103,7 @@ struct GlossaryDraftModal: View {
                 } label: {
                     Label(generalSettingsStore.text(.save), systemImage: "checkmark")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bolabolProminent)
                 .disabled(isSaveDisabled)
             }
         }

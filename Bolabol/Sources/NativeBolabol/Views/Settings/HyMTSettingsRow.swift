@@ -43,7 +43,7 @@ struct HyMTSettingsRow: View {
                         } label: {
                             Label(settings.text(.download), systemImage: "arrow.down.circle")
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.bolabolProminent)
                     } else if providerID == HyMTAssets.providerID {
                         Label(settings.text(.selected), systemImage: "checkmark.circle.fill")
                             .font(.subheadline.weight(.semibold))
@@ -62,18 +62,15 @@ struct HyMTSettingsRow: View {
                     }
 
                     if !downloading && (installed || hasLocalFiles) {
-                        Button(role: .destructive) {
+                        Button {
                             Task { await deleteModel() }
                         } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: "trash")
                                 Text(settings.text(.delete))
                             }
-                            .foregroundStyle(.red)
                         }
-                        .buttonStyle(.bordered)
-                        .tint(.red)
-                        .controlSize(.small)
+                        .buttonStyle(.bolabolDestructive)
                     }
                 }
             }

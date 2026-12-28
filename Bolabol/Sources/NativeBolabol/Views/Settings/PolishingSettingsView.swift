@@ -163,7 +163,7 @@ private struct PolishingModelRow: View {
                 actionView(state: state, isActive: isActive)
 
                 if state.status == .downloaded || model.isCustom {
-                    Button(role: .destructive) {
+                    Button {
                         if model.isCustom {
                             showingCustomDeleteAlert = true
                         } else {
@@ -174,11 +174,8 @@ private struct PolishingModelRow: View {
                             Image(systemName: "trash")
                             Text(generalSettingsStore.text(.delete))
                         }
-                        .foregroundStyle(.red)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .controlSize(.small)
+                    .buttonStyle(.bolabolDestructive)
                     .help(model.isCustom ? generalSettingsStore.text(.removeCustomModelHelp) : "")
                 }
             }
@@ -223,7 +220,7 @@ private struct PolishingModelRow: View {
             } label: {
                 Label(generalSettingsStore.text(.download), systemImage: "arrow.down.circle")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bolabolProminent)
             .disabled(polishingEngineStore.isPreparingAnyModel)
 
         case .downloading:

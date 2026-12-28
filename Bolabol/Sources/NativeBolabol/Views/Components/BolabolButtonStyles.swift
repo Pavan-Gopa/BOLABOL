@@ -71,3 +71,84 @@ struct ControlSurface<Content: View>: View {
             )
     }
 }
+
+// MARK: - High-Contrast Prominent & Destructive Button Styles
+
+/// High-contrast button styles that remain legible in macOS Dark Mode
+/// regardless of the user's system Accent Color (including Graphite).
+struct BolabolProminentButtonStyle: ButtonStyle {
+    var tint: Color = .blue
+    var padded: Bool = true
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let label = configuration.label
+            .foregroundStyle(Color.white.opacity(isEnabled ? 1.0 : 0.72))
+            .padding(.horizontal, padded ? 11 : 0)
+            .padding(.vertical, padded ? 5 : 0)
+
+        Group {
+            if padded {
+                label.font(.callout.weight(.medium))
+            } else {
+                label
+            }
+        }
+        .background(
+            tint.opacity(isEnabled ? (configuration.isPressed ? 0.75 : 0.92) : 0.35),
+            in: shape
+        )
+        .overlay(
+            shape.stroke(Color.white.opacity(isEnabled ? 0.16 : 0.08), lineWidth: 0.75)
+        )
+        .contentShape(shape)
+    }
+}
+
+struct BolabolDestructiveButtonStyle: ButtonStyle {
+    var compact: Bool = true
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        configuration.label
+            .font(compact ? .caption.weight(.semibold) : .callout.weight(.medium))
+            .foregroundStyle(Color(nsColor: .systemRed).opacity(isEnabled ? 1.0 : 0.45))
+            .padding(.horizontal, compact ? 9 : 11)
+            .padding(.vertical, compact ? 4 : 5)
+            .background(
+                Color.red.opacity(isEnabled ? (configuration.isPressed ? 0.28 : 0.16) : 0.08),
+                in: shape
+            )
+            .overlay(
+                shape.stroke(Color.red.opacity(isEnabled ? 0.55 : 0.22), lineWidth: 0.85)
+            )
+            .contentShape(shape)
+    }
+}
+
+extension ButtonStyle where Self == BolabolProminentButtonStyle {
+    static var bolabolProminent: BolabolProminentButtonStyle {
+        BolabolProminentButtonStyle()
+    }
+
+    static func bolabolProminent(
+        tint: Color = .blue,
+        padded: Bool = true
+    ) -> BolabolProminentButtonStyle {
+        BolabolProminentButtonStyle(tint: tint, padded: padded)
+    }
+}
+
+extension ButtonStyle where Self == BolabolDestructiveButtonStyle {
+    static var bolabolDestructive: BolabolDestructiveButtonStyle {
+        BolabolDestructiveButtonStyle()
+    }
+
+    static func bolabolDestructive(compact: Bool = true) -> BolabolDestructiveButtonStyle {
+        BolabolDestructiveButtonStyle(compact: compact)
+    }
+}

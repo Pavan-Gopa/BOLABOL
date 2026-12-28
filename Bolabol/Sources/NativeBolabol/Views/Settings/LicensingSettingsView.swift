@@ -150,7 +150,7 @@ struct LicensingSettingsView: View {
                     } label: {
                         Label("Read LICENSE", systemImage: "doc.plaintext")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bolabolProminent)
 
                     Button {
                         openRepositoryDocument("LICENSING.md")

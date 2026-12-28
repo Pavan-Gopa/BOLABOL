@@ -336,18 +336,15 @@ private struct TranscriptionModelRow: View {
                     hasCompleteLocalFiles: isComplete,
                     hasAnyLocalFiles: transcriptionModelStore.hasAnyLocalFiles(for: model)
                 ) {
-                    Button(role: .destructive) {
+                    Button {
                         transcriptionModelStore.remove(model)
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "trash")
                             Text(generalSettingsStore.text(.delete))
                         }
-                        .foregroundStyle(.red)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                    .controlSize(.small)
+                    .buttonStyle(.bolabolDestructive)
                 }
             }
         }
@@ -401,7 +398,7 @@ private struct TranscriptionModelRow: View {
             } label: {
                 Label(generalSettingsStore.text(.download), systemImage: "arrow.down.circle")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bolabolProminent)
 
         case .downloading:
             VStack(alignment: .trailing, spacing: 6) {

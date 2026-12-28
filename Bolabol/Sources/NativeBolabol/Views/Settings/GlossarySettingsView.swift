@@ -110,13 +110,16 @@ struct GlossarySettingsView: View {
 
                 Spacer()
 
-                Button(role: .destructive) {
+                Button {
                     isShowingClearConfirmation = true
                 } label: {
-                    Label(generalSettingsStore.text(.clearGlossary), systemImage: "trash")
+                    HStack(spacing: 5) {
+                        Image(systemName: "trash")
+                        Text(generalSettingsStore.text(.clearGlossary))
+                    }
                 }
+                .buttonStyle(.bolabolDestructive(compact: false))
                 .disabled(glossaryStore.settings.entries.isEmpty)
-                .controlSize(.regular)
                 .frame(height: GlossarySettingsLayout.pickerHeight, alignment: .bottom)
 
                 Menu {
@@ -177,7 +180,7 @@ struct GlossarySettingsView: View {
                 } label: {
                     Label(generalSettingsStore.text(.addEntry), systemImage: "plus")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bolabolProminent)
                 .disabled(newSource.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -419,7 +422,7 @@ private struct GlossaryLanguageSelector: View {
                 Button(generalSettingsStore.text(.apply)) {
                     commitDraft()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bolabolProminent)
                 .disabled(customLanguage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -497,11 +500,15 @@ private struct GlossaryEntryRow: View {
                 }
                 .disabled(draft.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                Button(role: .destructive) {
+                Button {
                     glossaryStore.delete(draft.id)
                 } label: {
-                    Label(generalSettingsStore.text(.delete), systemImage: "trash")
+                    HStack(spacing: 4) {
+                        Image(systemName: "trash")
+                        Text(generalSettingsStore.text(.delete))
+                    }
                 }
+                .buttonStyle(.bolabolDestructive)
             }
         }
         .padding(12)

@@ -147,7 +147,7 @@ struct OnboardingView: View {
             systemImage: "chevron.right"
           )
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.bolabolProminent)
       } else {
         Button {
           finish()
@@ -157,7 +157,7 @@ struct OnboardingView: View {
             systemImage: "checkmark"
           )
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.bolabolProminent)
       }
     }
     .padding(.horizontal, 22)
@@ -465,7 +465,7 @@ struct OnboardingView: View {
           systemImage: "arrow.down.circle"
         )
       }
-      .buttonStyle(.borderedProminent)
+      .buttonStyle(.bolabolProminent)
       .controlSize(.small)
 
     case .downloading:
@@ -483,7 +483,7 @@ struct OnboardingView: View {
         Button(settingsStore.text(.use)) {
           transcriptionModelStore.activate(model)
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.bolabolProminent)
         .controlSize(.small)
       }
 
@@ -719,7 +719,7 @@ struct OnboardingView: View {
             Button(action: action) {
               Label(actionTitle, systemImage: "play.fill")
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bolabolProminent)
             .controlSize(.regular)
           }
         }
@@ -793,7 +793,7 @@ struct OnboardingView: View {
             systemImage: "plus.circle"
           )
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.bolabolProminent)
       }
     }
     .padding(.horizontal, 28)

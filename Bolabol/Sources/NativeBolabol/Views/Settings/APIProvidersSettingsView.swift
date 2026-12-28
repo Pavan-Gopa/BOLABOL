@@ -716,8 +716,7 @@ private struct ProviderDetailCard: View {
                     }
                     .frame(width: 142, height: 26)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(isSelectedEngine ? .green : .accentColor)
+                .buttonStyle(.bolabolProminent(tint: isSelectedEngine ? .green : .blue, padded: false))
                 .disabled(!isConfigured || isSelectedEngine)
             }
         }

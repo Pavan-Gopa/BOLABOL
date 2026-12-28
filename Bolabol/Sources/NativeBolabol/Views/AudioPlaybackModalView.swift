@@ -222,7 +222,7 @@ struct AudioPlaybackModalView: View {
                         )
                         .font(.body.weight(.semibold))
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bolabolProminent)
                     .disabled(isRetranscribing)
                 }
             } else {

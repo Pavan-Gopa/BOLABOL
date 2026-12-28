@@ -4,28 +4,32 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Bolabol</title>
         <item>
-            <title>1.1.2</title>
-            <pubDate>Mon, 28 Dec 2026 21:13:47 +0530</pubDate>
-            <sparkle:version>202612282106</sparkle:version>
-            <sparkle:shortVersionString>1.1.2</sparkle:shortVersionString>
+            <title>1.1.3</title>
+            <pubDate>Mon, 28 Dec 2026 22:14:10 +0530</pubDate>
+            <sparkle:version>202612282209</sparkle:version>
+            <sparkle:shortVersionString>1.1.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<p><strong>Fixed invisible button labels in Dark Mode with Graphite accent color</strong> across Settings and modals.</p>
+            <description><![CDATA[<p><strong>Main window Local.AI picker and safer, cleaner local model downloads.</strong></p>
 <ul>
-<li>Primary buttons (<strong>Download</strong>, <strong>Add</strong>, <strong>Save</strong>, <strong>Apply</strong>, <strong>Use for Polishing</strong>) now render with crisp high-contrast blue/green backgrounds and white text.</li>
-<li>Destructive buttons (<strong>Delete</strong>, <strong>Clear Glossary</strong>) now render with clear bright-red text, icons, and borders.</li>
+<li><strong>Main window toolbar</strong>: The middle polishing picker now always offers <strong>Local.AI</strong> (no longer truncated to &ldquo;Local MLX M&hellip;&rdquo;) and the right picker lets you switch between your downloaded local polishing models directly from the main window.</li>
+<li><strong>Clean download lifecycle</strong>: Quitting or updating Bolabol now cleanly terminates active model downloads so no orphaned <code>curl</code> process can race a new download or corrupt files.</li>
+<li><strong>File locking &amp; SHA-256 verification</strong>: Concurrent downloads to the same file are blocked via file locks, and downloaded LFS weights are verified against Hugging Face SHA-256 checksums before activation.</li>
+<li><strong>GB progress &amp; Cancel button</strong>: Model download rows now show downloaded/total GB (e.g. <code>2.4 / 5.1 GB &middot; 47%</code>), a <strong>Cancel</strong> button, and throttled progress writes to lower CPU usage during large downloads.</li>
 </ul>
 <hr>
-<p><strong>Исправлена видимость подписей на кнопках в тёмной теме с графитовым акцентом macOS</strong> во всех настройках и окнах.</p>
+<p><strong>Выбор Local.AI прямо в главном окне и надёжная загрузка локальных моделей.</strong></p>
 <ul>
-<li>Основные кнопки (<strong>Download</strong>, <strong>Add</strong>, <strong>Save</strong>, <strong>Apply</strong>, <strong>Use for Polishing</strong>) теперь имеют контрастный синий/зелёный фон и белый текст.</li>
-<li>Кнопки удаления (<strong>Delete</strong>, <strong>Clear Glossary</strong>) теперь чётко отображаются красным цветом с иконкой и рамкой.</li>
+<li><strong>Верхняя панель главного окна</strong>: в среднем списке полишинга теперь всегда есть <strong>Local.AI</strong> (без обрезания до &laquo;Local MLX M&hellip;&raquo;), а правый список показывает и позволяет переключать скачанные локальные модели полишинга прямо из главного окна.</li>
+<li><strong>Чистое завершение загрузок</strong>: при выходе или обновлении Bolabol активные процессы загрузки теперь корректно завершаются — фоновый <code>curl</code> больше не мешает новой загрузке и не портит файл.</li>
+<li><strong>Блокировка файла и проверка SHA-256</strong>: одновременная запись в один и тот же <code>.download</code>-файл заблокирована, а скачанные LFS-веса проверяются по SHA-256 с Hugging Face перед активацией.</li>
+<li><strong>Прогресс в ГБ и кнопка Cancel</strong>: в карточке загрузки отображается прогресс вида <code>2.4 / 5.1 GB &middot; 47%</code>, добавлена кнопка <strong>Cancel</strong>, а запись прогресса в настройки ограничена для снижения нагрузки на CPU.</li>
 </ul>
 ]]></description>
-            <enclosure url="https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.2/BOLABOL.dmg" length="33781973" type="application/octet-stream" sparkle:edSignature="ZO464+5f/uFq+WO8YA3IOzCC5Tl8lInMJ1wN6LG7OqAlNHV5szigN/eAhrsITgxC0RW+EBe1WfnAWHSnT7GiCw=="></enclosure>
+            <enclosure url="https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.3/BOLABOL.dmg" length="33829339" type="application/octet-stream" sparkle:edSignature="eqWmTRMRbgcNx4oRuE9w9NgvpZlgdMyqkbEnBUzSrmiv8HQnVYs+GW0oo8POpFnVq6TEL6DG4jqW6NZrm2z6BA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: qpgTr1w/pLVwUNiYHbRE+sdl4spXqiHp7P349UPxAI+O1klhmfWbffz1XrCn5ZFA8+WgPJ3K2WTvMw/rpuchBA==
-length: 2417
+edSignature: kvQDZjkcNgR5TYrkMpPTglVhzmupbwhqAR/PmoOB4G+VowcJeTBdVmihxm40BYrxcvbM7b96k6RGIVLoVv2JBg==
+length: 4006
 -->

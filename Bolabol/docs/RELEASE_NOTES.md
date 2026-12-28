@@ -1,35 +1,27 @@
-# BOLABOL 1.1.0
+# BOLABOL 1.1.1
 
-You can now pick a single channel on a USB mixer, transcribe speech with GigaAM and translate English into Russian on your Mac. The models are optional downloads. Updating keeps your current providers and language settings.
+This update fixes HUD language/translation behavior on GigaAM models, connects offline **Hy-MT2 1.8B** translation to both **Raw (`R`)** and **Polishing (`1`/`2`)**, speeds up local MLX polishing with a warm worker, adds **Gemma 4 E4B** and **Gemma 4 26B-A4B MoE**, and fixes model deletion controls.
 
-### Choose what you record
+### What's changed
 
-Click the microphone next to **Record**. Select **System default** or choose a microphone or audio interface just for BOLABOL. For a multichannel device, open the menu again and pick a channel or **Mix all channels**. If a pinned input disappears, BOLABOL asks you to reconnect it or choose a new one.
-
-### Dictate and translate offline
-
-Open **Settings → Local Models** and download the models you want.
-
-- **GigaAM v4** (483 MB) adds punctuation and capitalization to Russian dictation.
-- **GigaAM Multilingual v2** (843 MB) recognizes 21 languages. Leave it on **Auto** or choose the input language.
-- **Hy-MT2 1.8B** (1.02 GB) runs locally with MLX. Under **Translation**, click **Use** and set the target to **Русский**. Try **⌥2** for a quick translation or **⌥1** for the full window.
-
-For a fully offline workflow, choose local speech recognition and local polishing, or turn polishing off. Hy-MT2 never retries a translation through a cloud service.
+- **HUD translation fix**: Polishing modes (`1`/`2`) on **GigaAM v4** and **GigaAM Multilingual v2** now accurately display `A` (auto) or the selected target letter instead of stale ASR source labels (`R`/`E`).
+- **Offline Hy-MT2 in dictation**: Selecting and installing **Hy-MT2 1.8B** now enables offline translation directly in **Raw (`R`)** mode and after source-language polishing (`1`/`2`). Toggle polishing-translation routing in **Settings → Local Models**, where Hy-MT2 now also has download progress and a Delete button.
+- **Gemma 4 & faster local MLX polishing**: Upgraded to `mlx-swift` `0.33.1` and `mlx-swift-lm` `3.33.0`, added **Gemma 4 E4B 4-bit** (`~5.2 GB`) and **Gemma 4 26B-A4B MoE 4-bit** (`~15.4 GB`), stripped Gemma 4 `<|channel>thought … <channel|>` blocks, and added a persistent warm MLX worker daemon with 5-minute idle eviction.
+- **Readable Delete buttons & scanned model cleanup**: Fixed unlabeled destructive buttons in **Settings → Polishing** and **Settings → Local Models**. Removing a scanned custom model now lets you either move its files to the Trash or hide it persistently from future scans.
 
 ### Update
 
-Choose **Bolabol → Check for Updates…** or download [BOLABOL.dmg](https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.0/BOLABOL.dmg) and drag Bolabol to Applications. Requires Apple Silicon and macOS 14 or later. Both new GigaAM models require macOS 15 or later.
+Choose **Bolabol → Check for Updates…** or download [BOLABOL.dmg](https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.1/BOLABOL.dmg) and drag Bolabol to Applications. Requires Apple Silicon and macOS 14 or later (GigaAM v4 and Multilingual v2 require macOS 15 or later).
 
 ---
 
-## Вышел BOLABOL 1.1.0
+## Вышел BOLABOL 1.1.1
 
-Теперь можно записывать один канал USB-пульта, распознавать речь и переводить её с английского на русский прямо на Mac.
+Обновление исправляет работу виджета HUD и перевода на моделях GigaAM, подключает оффлайн-перевод **Hy-MT2 1.8B** к режимам **Raw (`R`)** и **Полишинг (`1`/`2`)**, ускоряет локальный MLX-полишинг, добавляет **Gemma 4 E4B** и **Gemma 4 26B-A4B MoE** и исправляет удаление моделей.
 
-- **Выбор входа**. Нажмите на микрофон рядом с **Record**, выберите устройство и откройте меню ещё раз, чтобы выбрать канал. Bolabol запомнит его для следующих записей.
-- **Распознавание**. Для русской диктовки с пунктуацией подойдёт **GigaAM v4**. Для английской речи и работы на разных языках выбирайте **GigaAM Multilingual v2** с автоопределением языка. Обе модели требуют macOS 15 или новее.
-- **Перевод**. В **Settings → Local Models → Translation** скачайте **Hy-MT2 1.8B**, нажмите **Use** и выберите русский язык перевода. **⌥2** открывает быстрый перевод, **⌥1** — полное окно.
+- **Исправлен виджет HUD**: в режимах полишинга (`1`/`2`) на **GigaAM v4** и **GigaAM Multilingual v2** верхняя кнопка теперь честно показывает `A` или выбранный язык перевода вместо залипших `R`/`E`.
+- **Оффлайн-перевод Hy-MT2 при диктовке**: установленный **Hy-MT2 1.8B** теперь переводит напрямую в режиме **Raw (`R`)**, а также после полишинга (`1`/`2`). В **Settings → Local Models** добавлены переключатель маршрутизации, прогресс-бар загрузки и кнопка удаления.
+- **Gemma 4 и тёплый MLX-воркер**: обновлены `mlx-swift` `0.33.1` и `mlx-swift-lm` `3.33.0`, добавлены **Gemma 4 E4B 4-bit** (`~5.2 GB`) и **Gemma 4 26B-A4B MoE 4-bit** (`~15.4 GB`), добавлена очистка reasoning-блоков Gemma 4 и фоновый тёплый воркер (автовыгрузка через 5 минут простоя).
+- **Удаление моделей**: исправлены серые кнопки без подписи в **Settings → Polishing** и **Settings → Local Models**; для найденных локальных моделей теперь можно выбрать **«Удалить файлы (в Корзину)»** или **«Только скрыть из списка»**.
 
-Модели скачиваются отдельно. Обновление сохраняет выбранные сервисы. Чтобы работать полностью локально, выберите локальное распознавание и отключите облачную редактуру текста или замените её локальной моделью.
-
-Обновиться можно в меню **Bolabol → Check for Updates…**. Для первой установки скачайте [BOLABOL.dmg](https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.0/BOLABOL.dmg). Приложение работает на Mac с Apple Silicon и macOS 14 или новее.
+Обновиться можно в меню **Bolabol → Check for Updates…** или скачать [BOLABOL.dmg](https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.1/BOLABOL.dmg). Требуется Mac с Apple Silicon и macOS 14 или новее (обе новые GigaAM требуют macOS 15+).

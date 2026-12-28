@@ -71,7 +71,10 @@ struct TranslationModalView: View {
                 )
             }
 
-        return cloudProviders + mlxProviders
+        // Keep the selected local provider even if its files disappear. Never silently switch to cloud.
+        let includeHyMT = providerID == HyMTAssets.providerID || HyMTAssets.isInstalled(at: HyMTAssets.directory)
+        let localTranslation = includeHyMT ? [Provider(id: HyMTAssets.providerID, displayName: HyMTAssets.name)] : []
+        return cloudProviders + localTranslation + mlxProviders
     }
 
     var body: some View {
@@ -183,7 +186,7 @@ struct TranslationModalView: View {
     /// and unknown IDs. Custom instances resolve to their own engine ID
     /// (ADR-031), so each one gets its own model menu.
     private var activeEngineID: String? {
-        if Self.localMLXModelID(from: providerID) != nil { return nil }
+        if providerID == HyMTAssets.providerID || Self.localMLXModelID(from: providerID) != nil { return nil }
         return polishingEngineStore.apiSettings.resolve(engineID: providerID) != nil
             ? providerID : nil
     }

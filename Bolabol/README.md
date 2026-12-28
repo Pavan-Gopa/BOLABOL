@@ -53,6 +53,23 @@ Choose the input before recording. If a pinned device or channel is unavailable,
 
 ---
 
+## Offline speech and translation
+
+Open **Settings → Local Models**. The two new Core ML speech models support Apple Silicon Macs running macOS 15 or later. Older macOS versions can keep using the existing models.
+
+- **[GigaAM v4](https://huggingface.co/smkrv/gigaam-v4-e2e-rnnt-coreml)** (483 MB) handles Russian dictation with punctuation and capitalization. The app compiles the Core ML packages during installation.
+- **[GigaAM Multilingual v2](https://huggingface.co/smkrv/gigaam-multilingual-v2-e2e-rnnt-int8-coreml)** (843 MB) uses 21 languages and starts in Auto. Choose a specific input language in Hotkey settings or right-click the language control in the Raw HUD. Click to cycle through Auto and supported languages from your speech pair. The selection is independent of the translation target.
+
+Both models work on recordings and imported files. Longer audio is split at speech boundaries. Initial Core ML preparation may take several seconds. Speech recognition does not translate the text.
+
+Under **Translation**, download **[Hy-MT2 1.8B · MLX](https://huggingface.co/mlx-community/Hy-MT2-1.8B-4bit)** (1.02 GB) and choose **Use**. The same option appears in the translation window's provider menu once installed. To translate English into Russian, select **Русский** as the target. A new request uses fresh context. Bolabol releases idle translation weights after three minutes. The limit per request is 4,096 input tokens including instructions. A failed Hy-MT2 request returns an error locally.
+
+This selection covers full and quick translation and the translation-provider step in the output pipeline. Cloud dictation and polishing have separate settings. Choose local speech recognition and disable cloud polishing or use a local polishing model for an entirely offline workflow.
+
+Downloads use pinned Hugging Face revisions with SHA-256 verification. Under the default model root `~/AI_LOCAL_MODELS`, speech models live in `whisperkit/gigaam/` and the translator in `translation/Hy-MT2-1.8B-4bit/`. The packages include their respective licenses (MIT for GigaAM and Apache-2.0 for Hy-MT2). Weights are not bundled with the application.
+
+---
+
 ## Screenshots
 
 ### Main Interface

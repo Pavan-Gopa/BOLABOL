@@ -76,6 +76,10 @@ The idea is simple: configure the current voice workflow where you are using it,
 | **Insert the result anywhere** | Copy to the clipboard or type directly into the active application with Accessibility permission. |
 | **Build a reusable workspace** | Notes history, Raw / polished variants, glossary, prompt templates, translation tools, statistics, and in-app Help. |
 
+### Audio input
+
+Click the microphone beside **Record** to follow the system default or pin an input in BOLABOL. For an audio interface or mixer, reopen the menu to pick one channel or mix all channels. Your choice also applies to hotkey dictation and the translation window.
+
 ### Core workflow
 
 **Speak → Transcribe → Keep Raw → Polish → Translate if needed → Insert**
@@ -94,6 +98,8 @@ BOLABOL deliberately separates transcription from rewriting. Questions, commands
 | **Parakeet TDT 0.6B v3** | FluidAudio · Core ML / ANE | Fast local transcription for supported languages. |
 | **Canary Core ML** | Core ML / ANE | Local multilingual ASR. Canary 1B requires macOS 15+. |
 | **GigaAM v3** | Core ML / ANE | Local Russian ASR; translation can be applied after transcription. |
+| **GigaAM v4** | Core ML | Russian dictation with punctuation and capitalization. Requires macOS 15+. |
+| **GigaAM Multilingual v2** | Core ML | Automatic or explicit input language for 21 languages. Requires macOS 15+. |
 
 Canary and GigaAM are used as **ASR engines**. When translation is requested, BOLABOL can translate the resulting text afterward through the selected local or cloud text model.
 
@@ -151,6 +157,8 @@ BOLABOL includes both a full translation workspace and a lightweight quick-trans
 |:---:|:---:|
 | <img src="Bolabol/for%20GITHUB/%D0%BE%D0%BA%D0%BD%D0%BE%20%D0%BF%D0%BE%D0%BB%D0%BD%D0%BE%D0%B3%D0%BE%20%D1%8D%D0%BA%D1%80%D0%B0%D0%BD%D0%B0%20%D0%BF%D0%B5%D1%80%D0%B5%D0%B2%D0%BE%D0%B4%D0%B0.png" width="440" alt="Full translation window"> | <img src="Bolabol/for%20GITHUB/%D0%BE%D0%BA%D0%BD%D0%BE%20%D0%B1%D1%8B%D1%81%D1%82%D1%80%D0%BE%D0%B3%D0%BE%20%D0%BF%D0%B5%D1%80%D0%B5%D0%B2%D0%BE%D0%B4%D0%B0%20.png" width="440" alt="Quick translation window"> |
 
+For offline translation, open **Settings → Local Models → Translation**, download **Hy-MT2 1.8B · MLX** (1.02 GB) and click **Use**. Choose **Русский** as the target to translate English to Russian. Dictation and polishing use separate settings. See [local setup and model sources](Bolabol/README.md#offline-speech-and-translation).
+
 Default global shortcuts:
 
 | Shortcut | Action |
@@ -180,11 +188,13 @@ BOLABOL is **local-first**, not local-only.
 
 - **Apple Silicon Mac** — M1 or later
 - **macOS 14 Sonoma** or later
-- **macOS 15+** for Canary 1B
+- **macOS 15+** for Canary 1B, GigaAM v4 and GigaAM Multilingual v2
 - Microphone permission for recording
 - Accessibility permission only when you want BOLABOL to type directly into other apps or work with selected text
 
 ### Download
+
+Already using BOLABOL 1.0.5 or later? Choose **Bolabol → Check for Updates…** to install the latest signed release.
 
 1. Download **[BOLABOL.dmg](https://github.com/Pavan-Gopa/BOLABOL/releases/latest/download/BOLABOL.dmg)**.
 2. Open the disk image.

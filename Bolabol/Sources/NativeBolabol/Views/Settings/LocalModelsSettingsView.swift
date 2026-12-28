@@ -152,6 +152,8 @@ struct LocalModelsSettingsView: View {
                         }
                     }
 
+                    SectionHeader(title: generalSettingsStore.text(.translation), hint: nil)
+                    HyMTSettingsRow()
                 }
                 .padding(.vertical, 4)
                 .padding(.trailing, 12)
@@ -286,7 +288,7 @@ private struct TranscriptionModelRow: View {
                         }
                     }
 
-                    if model.backend == .gigaAMCoreML,
+                    if model.backend == .gigaAMCoreML, !model.isMultilingualGigaAM,
                        generalSettingsStore.speechLanguages.primaryLanguageCode != "ru" {
                         Text(generalSettingsStore.text(.localModelsGigaAMRussianTip))
                             .font(.caption)
@@ -294,13 +296,15 @@ private struct TranscriptionModelRow: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    Text(generalSettingsStore.formattedText(
-                        .localModelsNoAutomaticLanguageNotice,
-                        generalSettingsStore.text(.localModelsLanguageModesHelpPath)
-                    ))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !model.capabilities.supportsAutoLanguageDetect {
+                        Text(generalSettingsStore.formattedText(
+                            .localModelsNoAutomaticLanguageNotice,
+                            generalSettingsStore.text(.localModelsLanguageModesHelpPath)
+                        ))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 HStack(spacing: 8) {
@@ -469,6 +473,10 @@ private struct TranscriptionModelRow: View {
             return generalSettingsStore.text(.localModelsCanaryFlashSubtitle)
         case "gigaam-v3-rnnt-coreml":
             return generalSettingsStore.text(.localModelsGigaAMSubtitle)
+        case GigaAMVariant.russian.rawValue:
+            return generalSettingsStore.text(.gigaAMv4Description)
+        case GigaAMVariant.multilingual.rawValue:
+            return generalSettingsStore.text(.gigaAMMultiDescription)
         case "canary-1b-v2-coreml":
             return generalSettingsStore.text(.localModelsCanary1BSubtitle)
         default:
@@ -478,6 +486,8 @@ private struct TranscriptionModelRow: View {
 
     private var presentationBadges: [String] {
         switch model.id {
+        case GigaAMVariant.russian.rawValue, GigaAMVariant.multilingual.rawValue:
+            return [model.badge, "Core ML · macOS 15+"].compactMap { $0 }
         case "canary-180m-flash-coreml":
             return [
                 generalSettingsStore.text(.localModelsCanaryFlashBadge),
@@ -502,6 +512,7 @@ private struct TranscriptionModelRow: View {
     }
 
     private var languageDisplayName: String {
+        if model.isMultilingualGigaAM { return generalSettingsStore.text(.autoDetect) }
         guard isGOModel else { return model.languageSupport.displayName }
         return model.verifiedASRSourceChoices
             .map(LanguagePickerOrder.displayName(for:))

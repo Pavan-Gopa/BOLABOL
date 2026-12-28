@@ -53,6 +53,7 @@ struct ContentView: View {
     /// ADR-029: the old dual-purpose `hudTargetLanguageOverride` is split.
     /// Canary ASR source vs post-ASR target language are separate concerns.
     @State private var canarySourceOverride: String?
+    @AppStorage("transcription.gigaAMSource") private var gigaAMSource = "auto"
     @State private var hudTargetOverride: String?
     @State private var lastObservedAdditionalLanguageCode: String?
     @State private var languagePickerController = LanguagePickerPopoverController()
@@ -495,43 +496,48 @@ struct ContentView: View {
         targetLanguage: String,
         providerID: String
     ) async throws -> PolishingResult {
-        let prompt = try TranslationPrompt.render(text: text, targetLanguage: targetLanguage)
-
-        // Resolve engine: per-model MLX tag vs. cloud provider ID. A deleted
-        // custom instance resolves to nil and throws instead of polishing
-        // with an empty configuration.
-        let engine: any PolishingEngine
-        if let modelID = TranslationModalView.localMLXModelID(from: providerID),
-           let model = polishingEngineStore.allModels.first(where: { $0.id == modelID }) {
-            engine = polishingEngineStore.engine(forLocalMLXModel: model)
+        let result: PolishingResult
+        if providerID == HyMTAssets.providerID {
+            result = try await HyMTTranslator.shared.translate(text: text, target: targetLanguage)
         } else {
-            guard let resolved = polishingEngineStore.engine(for: providerID) else {
-                throw CloudRequestRetryError.emptySuccessfulResponse
+            let prompt = try TranslationPrompt.render(text: text, targetLanguage: targetLanguage)
+
+            // Resolve engine: per-model MLX tag vs. cloud provider ID. A deleted
+            // custom instance resolves to nil and throws instead of polishing
+            // with an empty configuration.
+            let engine: any PolishingEngine
+            if let modelID = TranslationModalView.localMLXModelID(from: providerID),
+               let model = polishingEngineStore.allModels.first(where: { $0.id == modelID }) {
+                engine = polishingEngineStore.engine(forLocalMLXModel: model)
+            } else {
+                guard let resolved = polishingEngineStore.engine(for: providerID) else {
+                    throw CloudRequestRetryError.emptySuccessfulResponse
+                }
+                engine = resolved
             }
-            engine = resolved
-        }
 
-        let startedAt = Date()
-        NativeBolabolLog.polishing.info(
-            "Translation started provider=\(providerID, privacy: .public) engine=\(engine.displayName, privacy: .public) textLength=\(text.count)"
-        )
+            let startedAt = Date()
+            NativeBolabolLog.polishing.info(
+                "Translation started provider=\(providerID, privacy: .public) engine=\(engine.displayName, privacy: .public) textLength=\(text.count)"
+            )
 
-        let result = try await engine.polish(
-            PolishingRequest(
-                rawText: prompt,
-                variant: .variantOne,
-                template: PromptTemplate(
-                    id: "translation-pass-through",
-                    title: "Translation",
-                    body: PromptTemplate.transcriptionPlaceholder
+            result = try await engine.polish(
+                PolishingRequest(
+                    rawText: prompt,
+                    variant: .variantOne,
+                    template: PromptTemplate(
+                        id: "translation-pass-through",
+                        title: "Translation",
+                        body: PromptTemplate.transcriptionPlaceholder
+                    )
                 )
             )
-        )
 
-        let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
-        NativeBolabolLog.polishing.info(
-            "Translation completed in \(elapsedMs)ms provider=\(providerID, privacy: .public) engine=\(engine.displayName, privacy: .public)"
-        )
+            let elapsedMs = Int(Date().timeIntervalSince(startedAt) * 1000)
+            NativeBolabolLog.polishing.info(
+                "Translation completed in \(elapsedMs)ms provider=\(providerID, privacy: .public) engine=\(engine.displayName, privacy: .public)"
+            )
+        }
 
         usageStatisticsStore.record(
             modelID: result.diagnostics.backendName,
@@ -949,46 +955,51 @@ struct ContentView: View {
         translationSeconds: TimeInterval,
         deadline: Date
     ) async throws -> String {
-        // Resolve the translation engine the same way the in-app Translation
-        // modal does: prefer the user-selected translation provider (which may be
-        // a local MLX model tagged "local-mlx:<modelID>"), and only fall back to
-        // the active polishing engine when no translation provider is configured.
-        let engine: any PolishingEngine
-        if let resolved = resolveTranslationEngine(providerID: translationProviderID) {
-            engine = resolved
-        } else if polishingEngineStore.canAutoPolishAfterTranscription {
-            engine = polishingEngineStore.activeEngine
-        } else {
-            throw CloudRequestRetryError.emptySuccessfulResponse
-        }
-
         let targetLanguage = TranscriptionLanguageOption.displayName(for: targetCode)
         let startedAt = Date()
-        let prompt = try TranslationPrompt.render(text: text, targetLanguage: targetLanguage)
-        let translationRequest = PolishingRequest(
-            rawText: prompt,
-            variant: .variantOne,
-            template: PromptTemplate(
-                id: "pipeline-translation-pass-through",
-                title: "Pipeline Translation",
-                body: PromptTemplate.transcriptionPlaceholder
-            )
-        )
-        // Q5a: the provider step (including its key failover) shares the
-        // translation budget and never starts a new key at or after the
-        // chain-cap deadline. Other engines are bounded by the pipeline's
-        // timeout race around this call.
         let result: PolishingResult
-        if let cloud = engine as? CloudTextPolishingEngine {
-            let keyChainSeconds = min(translationSeconds, max(0, deadline.timeIntervalSinceNow))
-            guard keyChainSeconds > 0 else { throw CloudRequestRetryError.emptySuccessfulResponse }
-            result = try await cloud.polish(
-                translationRequest,
-                keyChainSeconds: keyChainSeconds,
-                deadline: deadline
-            )
+        if translationProviderID == HyMTAssets.providerID {
+            guard translationSeconds > 0, deadline > Date() else { throw CancellationError() }
+            result = try await HyMTTranslator.shared.translate(text: text, target: targetLanguage)
         } else {
-            result = try await engine.polish(translationRequest)
+            // Resolve the translation engine the same way the in-app Translation
+            // modal does: prefer the user-selected translation provider (which may be
+            // a local MLX model tagged "local-mlx:<modelID>"), and only fall back to
+            // the active polishing engine when no translation provider is configured.
+            let engine: any PolishingEngine
+            if let resolved = resolveTranslationEngine(providerID: translationProviderID) {
+                engine = resolved
+            } else if polishingEngineStore.canAutoPolishAfterTranscription {
+                engine = polishingEngineStore.activeEngine
+            } else {
+                throw CloudRequestRetryError.emptySuccessfulResponse
+            }
+
+            let prompt = try TranslationPrompt.render(text: text, targetLanguage: targetLanguage)
+            let translationRequest = PolishingRequest(
+                rawText: prompt,
+                variant: .variantOne,
+                template: PromptTemplate(
+                    id: "pipeline-translation-pass-through",
+                    title: "Pipeline Translation",
+                    body: PromptTemplate.transcriptionPlaceholder
+                )
+            )
+            // Q5a: the provider step (including its key failover) shares the
+            // translation budget and never starts a new key at or after the
+            // chain-cap deadline. Other engines are bounded by the pipeline's
+            // timeout race around this call.
+            if let cloud = engine as? CloudTextPolishingEngine {
+                let keyChainSeconds = min(translationSeconds, max(0, deadline.timeIntervalSinceNow))
+                guard keyChainSeconds > 0 else { throw CloudRequestRetryError.emptySuccessfulResponse }
+                result = try await cloud.polish(
+                    translationRequest,
+                    keyChainSeconds: keyChainSeconds,
+                    deadline: deadline
+                )
+            } else {
+                result = try await engine.polish(translationRequest)
+            }
         }
         let translatedText = glossaryStore.apply(
             to: result.text,
@@ -1586,9 +1597,10 @@ struct ContentView: View {
             return transcriptionEngineStore.makeSession(
                 modelStore: transcriptionModelStore,
                 operation: .asr,
-                sourceLanguageOverride: transcriptionModelStore.activeModel?.backend == .canaryCoreML
-                    ? (sourceLanguageOverride ?? canarySourceOverride)
-                    : nil
+                sourceLanguageOverride: transcriptionModelStore.activeModel?.isMultilingualGigaAM == true
+                    ? (sourceLanguageOverride ?? gigaAMSource)
+                    : (transcriptionModelStore.activeModel?.backend == .canaryCoreML
+                        ? (sourceLanguageOverride ?? canarySourceOverride) : nil)
             )
         }
 
@@ -1727,7 +1739,8 @@ struct ContentView: View {
             return true
         }
         if target == .raw {
-            if activeModelSupportsNativeTranslation {
+            if activeModelSupportsNativeTranslation
+                || transcriptionModelStore.activeModel?.isMultilingualGigaAM == true {
                 return true
             }
             // ADR-029: no session construction in HUD computed properties.
@@ -1780,8 +1793,9 @@ struct ContentView: View {
         if transcriptionModelStore.activeModel?.backend == .canaryCoreML {
             return idleCanarySourceChoices.count > 1 ? .switchable : .fixed
         }
-        if isExplicitCoreMLBackend {
-            return .switchable
+        if let model = transcriptionModelStore.activeModel, model.backend == .gigaAMCoreML {
+            guard model.isMultilingualGigaAM else { return .fixed }
+            return gigaAMSource == "auto" ? .auto : .switchable
         }
         return .auto
     }
@@ -1805,10 +1819,8 @@ struct ContentView: View {
             let sourceCode = canarySourceOverride ?? languages.primaryLanguageCode
             return TranscriptionLanguageOption.hudLabel(for: sourceCode)
         }
-        if isExplicitCoreMLBackend {
-            let languages = generalSettingsStore.speechLanguages
-            let sourceCode = canarySourceOverride ?? languages.primaryLanguageCode
-            return TranscriptionLanguageOption.hudLabel(for: sourceCode)
+        if let model = transcriptionModelStore.activeModel, model.backend == .gigaAMCoreML {
+            return TranscriptionLanguageOption.hudLabel(for: model.isMultilingualGigaAM ? gigaAMSource : "ru")
         }
         return autoTranslationLanguageLabel
     }
@@ -1820,6 +1832,16 @@ struct ContentView: View {
         let languages = generalSettingsStore.speechLanguages
 
         if currentHUDTarget == .raw {
+            let model = pendingHotkeySession?.plan.model ?? transcriptionModelStore.activeModel
+            if model?.isMultilingualGigaAM == true {
+                let choices = ["auto"] + languages.orderedDistinctCodes.filter {
+                    GigaAMVariant.languageSlots.contains($0) && $0 != "auto"
+                }
+                if let next = HUDLanguageMenuPolicy.nextCode(current: gigaAMSource, choices: choices) {
+                    selectGigaAMSource(next)
+                }
+                return
+            }
             if let session = pendingHotkeySession {
                 switch session.plan.backend {
                 case .canaryCoreML:
@@ -1904,6 +1926,22 @@ struct ContentView: View {
         )
     }
 
+    private func selectGigaAMSource(_ code: String) {
+        guard GigaAMVariant.languageSlots.contains(code) else { return }
+        if let pending = pendingHotkeySession {
+            let resolution = TranscriptionSessionResolver.replacingGigaAMSource(in: pending.plan, with: code)
+            guard case .available(let plan) = resolution else { return }
+            pendingHotkeySession = pending.replacing(plan: plan)
+        }
+        gigaAMSource = code
+        hotkeySessionOverlayManager.update(
+            languageMode: code == "auto" ? .auto : .switchable,
+            targetLanguageLabel: TranscriptionLanguageOption.hudLabel(for: code),
+            languageControlEnabled: true,
+            sessionPlan: pendingHotkeySession?.plan
+        )
+    }
+
     private func replacePendingCanarySession(
         withSourceLanguageCode sourceLanguageCode: String
     ) -> TranscriptionEngineSession? {
@@ -1962,10 +2000,14 @@ struct ContentView: View {
         switch backend {
         case .canaryCoreML, .gigaAMCoreML:
             if currentHUDTarget == .raw {
-                isAutomatic = false
-                currentCode = sessionPlan?.sourceLanguageCode
-                    ?? canarySourceOverride
-                    ?? (backend == .gigaAMCoreML ? "ru" : languages.additionalLanguageCode)
+                if backend == .gigaAMCoreML {
+                    currentCode = sessionPlan?.requestedLanguageCode
+                        ?? (transcriptionModelStore.activeModel?.isMultilingualGigaAM == true ? gigaAMSource : "ru")
+                } else {
+                    currentCode = sessionPlan?.sourceLanguageCode
+                        ?? canarySourceOverride ?? languages.additionalLanguageCode
+                }
+                isAutomatic = currentCode == "auto"
                 purpose = .explicitASRSource
             } else {
                 isAutomatic = !persistentHUDForceTargetLanguage
@@ -1988,12 +2030,11 @@ struct ContentView: View {
         let supportedCodes: [String]
         if transcriptionModelStore.settings.backend == .geminiCloud {
             supportedCodes = languages.orderedDistinctCodes
-        } else if let sessionCodes = sessionPlan?.capabilities.explicitSupportedLanguageCodes, !sessionCodes.isEmpty {
-            supportedCodes = sessionCodes
-        } else if let activeCodes = transcriptionModelStore.activeModel?.capabilities.explicitSupportedLanguageCodes, !activeCodes.isEmpty {
-            supportedCodes = activeCodes
         } else {
-            supportedCodes = LanguagePickerOrder.orderedSpeechCodes
+            let model = sessionPlan?.model ?? transcriptionModelStore.activeModel
+            let codes = model?.isMultilingualGigaAM == true
+                ? model?.capabilities.supportedLanguageCodes : model?.verifiedASRSourceChoices
+            supportedCodes = codes.flatMap { $0.isEmpty ? nil : $0 } ?? LanguagePickerOrder.orderedSpeechCodes
         }
 
         let options = HUDLanguageMenuPolicy.options(
@@ -2051,7 +2092,9 @@ struct ContentView: View {
                 )
             }
         case .gigaAMCoreML:
-            return
+            if (pendingHotkeySession?.plan.model ?? transcriptionModelStore.activeModel)?.isMultilingualGigaAM == true {
+                selectGigaAMSource(normalizedCode)
+            }
         case .whisperKitCoreML, .fluidAudioCoreML:
             applyTargetSelection(normalizedCode, backend: backend)
         }

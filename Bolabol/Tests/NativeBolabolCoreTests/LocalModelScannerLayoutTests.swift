@@ -262,4 +262,80 @@ struct LocalModelScannerLayoutTests {
         #expect(resultEmpty.models.isEmpty)
         #expect(resultEmpty.skippedUnsupportedCount == 0)
     }
+
+    @MainActor
+    @Test("Dismissed custom model stays hidden on rescan while folder remains on disk")
+    func dismissedCustomModelStaysHiddenOnRescan() async throws {
+        let root = try tempMLXRoot()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+
+        let modelURL = root.appendingPathComponent("custom-lfm-test", isDirectory: true)
+        try populateValidModel(at: modelURL, modelType: "lfm2", architectures: ["Lfm2ForCausalLM"])
+
+        let suiteName = "bolabol.dismiss.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let scanner = makeScanner(sharedMLXDirectory: root)
+        let store = PolishingEngineStore(
+            userDefaults: defaults,
+            modelsDirectory: root,
+            scanner: scanner
+        )
+
+        while store.isScanning {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await store.scanForLocalModels()
+        #expect(store.customModels.count == 1)
+        let model = try #require(store.customModels.first)
+
+        store.dismissCustomModel(model)
+        #expect(store.customModels.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: modelURL.path))
+
+        while store.isScanning {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await store.scanForLocalModels()
+        #expect(store.customModels.isEmpty)
+    }
+
+    @MainActor
+    @Test("Deleting custom model from disk removes its folder so rescan does not restore it")
+    func deleteCustomModelFromDiskRemovesFolder() async throws {
+        let root = try tempMLXRoot()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+
+        let modelURL = root.appendingPathComponent("custom-qwen-test", isDirectory: true)
+        try populateValidModel(at: modelURL)
+
+        let suiteName = "bolabol.delete.test.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let scanner = makeScanner(sharedMLXDirectory: root)
+        let store = PolishingEngineStore(
+            userDefaults: defaults,
+            modelsDirectory: root,
+            scanner: scanner
+        )
+
+        while store.isScanning {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await store.scanForLocalModels()
+        #expect(store.customModels.count == 1)
+        let model = try #require(store.customModels.first)
+
+        store.deleteCustomModelFromDisk(model)
+        #expect(store.customModels.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: modelURL.path))
+
+        while store.isScanning {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await store.scanForLocalModels()
+        #expect(store.customModels.isEmpty)
+    }
 }

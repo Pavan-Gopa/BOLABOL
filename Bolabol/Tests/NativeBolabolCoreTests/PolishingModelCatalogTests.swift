@@ -23,7 +23,8 @@ func nativePolishingCatalogIncludesQwenLadderAndNemotronOption() {
     #expect(modelIDs.contains("qwen35-9b-4bit"))
     #expect(modelIDs.contains("nemotron3-nano-4b-4bit"))
     #expect(!modelIDs.contains("gemma4-e2b-it-4bit"))
-    #expect(!modelIDs.contains("gemma4-e4b-it-4bit"))
+    #expect(modelIDs.contains("gemma4-e4b-it-4bit"))
+    #expect(modelIDs.contains("gemma4-26b-a4b-it-4bit"))
 }
 
 @Test

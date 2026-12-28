@@ -246,3 +246,84 @@ func snapshotUserWantsTargetFormulaKeepsRawE() {
     #expect(!parakeetRaw.wantsTarget)
     #expect(parakeetRaw.mechanism == .none)
 }
+
+@Test
+func snapshotRawWithDedicatedTranslatorEnablesAnyTargetLanguage() {
+    for targetCode in ["en", "es"] {
+        let snapshot = HotkeyLanguageSnapshotResolver.resolve(
+            hotkeyTarget: .raw,
+            wantsTargetOutput: true,
+            requestedTargetCode: targetCode,
+            backend: .gigaAMCoreML,
+            modelSupportsNativeTranslation: false,
+            isGeminiCloud: false,
+            polishingCanTranslate: false,
+            hasDedicatedTranslationProvider: true
+        )
+        #expect(snapshot.wantsTarget)
+        #expect(snapshot.targetCode == targetCode)
+        #expect(snapshot.mechanism == .translationProvider)
+        #expect(snapshot.letterEnabled)
+    }
+
+    let parakeet = HotkeyLanguageSnapshotResolver.resolve(
+        hotkeyTarget: .raw,
+        wantsTargetOutput: true,
+        requestedTargetCode: "en",
+        backend: .fluidAudioCoreML,
+        modelSupportsNativeTranslation: false,
+        isGeminiCloud: false,
+        polishingCanTranslate: false,
+        hasDedicatedTranslationProvider: true
+    )
+    #expect(parakeet.wantsTarget)
+    #expect(parakeet.mechanism == .translationProvider)
+    #expect(parakeet.hudLetter == "E")
+}
+
+@Test
+func snapshotPolishingDedicatedTranslatorPreferenceRouting() {
+    for target in [HotkeyTarget.note, .x2] {
+        let preferred = HotkeyLanguageSnapshotResolver.resolve(
+            hotkeyTarget: target,
+            wantsTargetOutput: true,
+            requestedTargetCode: "en",
+            backend: .gigaAMCoreML,
+            modelSupportsNativeTranslation: false,
+            isGeminiCloud: false,
+            polishingCanTranslate: true,
+            hasDedicatedTranslationProvider: true,
+            preferDedicatedTranslationForPolishing: true
+        )
+        #expect(preferred.wantsTarget)
+        #expect(preferred.mechanism == .translationProvider)
+
+        let fallbackWhenNoLLM = HotkeyLanguageSnapshotResolver.resolve(
+            hotkeyTarget: target,
+            wantsTargetOutput: true,
+            requestedTargetCode: "en",
+            backend: .gigaAMCoreML,
+            modelSupportsNativeTranslation: false,
+            isGeminiCloud: false,
+            polishingCanTranslate: false,
+            hasDedicatedTranslationProvider: true,
+            preferDedicatedTranslationForPolishing: false
+        )
+        #expect(fallbackWhenNoLLM.wantsTarget)
+        #expect(fallbackWhenNoLLM.mechanism == .translationProvider)
+
+        let llmFirst = HotkeyLanguageSnapshotResolver.resolve(
+            hotkeyTarget: target,
+            wantsTargetOutput: true,
+            requestedTargetCode: "en",
+            backend: .gigaAMCoreML,
+            modelSupportsNativeTranslation: false,
+            isGeminiCloud: false,
+            polishingCanTranslate: true,
+            hasDedicatedTranslationProvider: true,
+            preferDedicatedTranslationForPolishing: false
+        )
+        #expect(llmFirst.wantsTarget)
+        #expect(llmFirst.mechanism == .polishing)
+    }
+}

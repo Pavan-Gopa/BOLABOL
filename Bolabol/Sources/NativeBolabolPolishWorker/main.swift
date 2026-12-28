@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import HuggingFace
+import MLX
 import MLXHuggingFace
 import MLXLLM
 import MLXLMCommon
@@ -26,6 +27,33 @@ struct MLXPolishWorkerResponse: Codable, Sendable {
     let loadTimeMilliseconds: Int?
 }
 
+struct MLXPolishWorkerDaemonCommand: Codable, Sendable {
+    enum Action: String, Codable, Sendable {
+        case polish
+        case unload
+    }
+
+    let action: Action
+    let request: MLXPolishWorkerRequest?
+}
+
+struct MLXPolishWorkerDaemonReply: Codable, Sendable {
+    let ok: Bool
+    let response: MLXPolishWorkerResponse?
+    let error: String?
+}
+
+private final class WorkerModelCache {
+    var cacheKey: String?
+    var container: ModelContainer?
+
+    func clear() {
+        cacheKey = nil
+        container = nil
+        MLX.Memory.clearCache()
+    }
+}
+
 @main
 struct NativeBolabolPolishWorker {
     static func main() async {
@@ -39,10 +67,15 @@ struct NativeBolabolPolishWorker {
             return Gemma4TextModel(configuration)
         }
 
+        if CommandLine.arguments.contains("--daemon") {
+            await runDaemon()
+            exit(EXIT_SUCCESS)
+        }
+
         do {
             let input = FileHandle.standardInput.readDataToEndOfFile()
             let request = try JSONDecoder().decode(MLXPolishWorkerRequest.self, from: input)
-            let response = try await run(request)
+            let response = try await run(request, cache: nil)
             let output = try JSONEncoder().encode(response)
             FileHandle.standardOutput.write(output)
             exit(EXIT_SUCCESS)
@@ -52,6 +85,49 @@ struct NativeBolabolPolishWorker {
             FileHandle.standardError.write(Data((message + "\n").utf8))
             exit(EXIT_FAILURE)
         }
+    }
+
+    private static func runDaemon() async {
+        let cache = WorkerModelCache()
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+
+        func writeReply(_ reply: MLXPolishWorkerDaemonReply) {
+            guard var data = try? encoder.encode(reply) else { return }
+            data.append(0x0A)
+            FileHandle.standardOutput.write(data)
+        }
+
+        while let line = Swift.readLine(strippingNewline: true) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            guard let data = trimmed.data(using: .utf8) else {
+                writeReply(MLXPolishWorkerDaemonReply(ok: false, response: nil, error: "Invalid UTF-8 command."))
+                continue
+            }
+
+            do {
+                let command = try decoder.decode(MLXPolishWorkerDaemonCommand.self, from: data)
+                switch command.action {
+                case .unload:
+                    cache.clear()
+                    writeReply(MLXPolishWorkerDaemonReply(ok: true, response: nil, error: nil))
+                case .polish:
+                    guard let request = command.request else {
+                        writeReply(MLXPolishWorkerDaemonReply(ok: false, response: nil, error: "Missing polish request payload."))
+                        continue
+                    }
+                    let response = try await run(request, cache: cache)
+                    writeReply(MLXPolishWorkerDaemonReply(ok: true, response: response, error: nil))
+                }
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription
+                    ?? error.localizedDescription
+                writeReply(MLXPolishWorkerDaemonReply(ok: false, response: nil, error: message))
+            }
+        }
+
+        cache.clear()
     }
 
     /// Suffix appended to every prompt to prevent reasoning models from
@@ -183,7 +259,8 @@ struct NativeBolabolPolishWorker {
     }
 
     private static func run(
-        _ request: MLXPolishWorkerRequest
+        _ request: MLXPolishWorkerRequest,
+        cache: WorkerModelCache?
     ) async throws -> MLXPolishWorkerResponse {
         let renderedPrompt = try PolishingPromptPolicy.prepare(
             template: PromptTemplate(
@@ -218,18 +295,31 @@ struct NativeBolabolPolishWorker {
         }
 
         let preparedModelDirectory = prepareModelDirectory(at: actualModelDirectory)
+        let extraEOSTokens = request.model.extraEOSTokens.sorted()
+        let cacheKey = "\(preparedModelDirectory.path)|\(extraEOSTokens.joined(separator: ","))"
 
-        let configuration = ModelConfiguration(
-            directory: preparedModelDirectory,
-            extraEOSTokens: Set(request.model.extraEOSTokens)
-        )
-        let hubCache = HubCache(cacheDirectory: preparedModelDirectory.deletingLastPathComponent())
-        let hubClient = HubClient(cache: hubCache)
-        let container = try await MLXLMCommon.loadModelContainer(
-            from: #hubDownloader(hubClient),
-            using: #huggingFaceTokenizerLoader(),
-            configuration: configuration
-        )
+        let container: ModelContainer
+        if let cache, cache.cacheKey == cacheKey, let cachedContainer = cache.container {
+            container = cachedContainer
+        } else {
+            cache?.clear()
+            let configuration = ModelConfiguration(
+                directory: preparedModelDirectory,
+                extraEOSTokens: Set(request.model.extraEOSTokens)
+            )
+            let hubCache = HubCache(cacheDirectory: preparedModelDirectory.deletingLastPathComponent())
+            let hubClient = HubClient(cache: hubCache)
+            let loaded = try await MLXLMCommon.loadModelContainer(
+                from: #hubDownloader(hubClient),
+                using: #huggingFaceTokenizerLoader(),
+                configuration: configuration
+            )
+            if let cache {
+                cache.cacheKey = cacheKey
+                cache.container = loaded
+            }
+            container = loaded
+        }
         // (C) Reasoning models (Qwopus/Opus) emit a long <think> block before
         // the answer. With the default cap they get cut off mid-reasoning,
         // never close </think>, and never produce usable text. Give them far

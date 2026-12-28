@@ -17,12 +17,28 @@ public enum ModelOutputSanitizer {
 
         cleaned = unwrapCodeFence(cleaned)
 
-        // Reasoning-tag rule: only a LEADING <think> block is model reasoning.
+        // Reasoning-tag rule: only a LEADING <think> block (or Gemma 4
+        // <|channel>thought ... <channel|> block) is model reasoning.
         // A reasoning boundary is only the first line whose trimmed text is
-        // exactly </think> (case-insensitive; surrounding whitespace allowed).
-        // Inline closers are prose and leave the string unchanged. When such
-        // a boundary line exists and non-whitespace text follows it, keep only
-        // that trailing text (trimmed); otherwise leave the string unchanged.
+        // exactly </think> (case-insensitive; surrounding whitespace allowed),
+        // or a standalone <channel|> closer. Inline closers are prose and leave
+        // the string unchanged. When such a boundary exists and non-whitespace
+        // text follows it, keep only that trailing text (trimmed); otherwise
+        // leave the string unchanged.
+        let opensWithChannelThought = cleaned.range(of: "<|channel>thought", options: [.anchored, .caseInsensitive]) != nil
+        cleaned = stripLeadingChannelThoughtBlocks(cleaned)
+        if opensWithChannelThought && cleaned.isEmpty {
+            return ""
+        }
+        if !opensWithChannelThought,
+           let channelEnd = firstStandaloneChannelCloseUpperBound(in: cleaned)
+        {
+            let after = String(cleaned[channelEnd...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !after.isEmpty {
+                cleaned = after
+            }
+        }
+
         let opensWithThink = cleaned.range(of: "<think>", options: [.anchored, .caseInsensitive]) != nil
         cleaned = stripLeadingThinkBlocks(cleaned)
         if !opensWithThink,
@@ -53,6 +69,33 @@ public enum ModelOutputSanitizer {
 
         return text[startRange.upperBound..<endRange.lowerBound]
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func stripLeadingChannelThoughtBlocks(_ text: String) -> String {
+        var result = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        while result.range(of: "<|channel>thought", options: [.anchored, .caseInsensitive]) != nil {
+            guard let close = result.range(of: "<channel|>", options: [.caseInsensitive]) else {
+                return ""
+            }
+            result = String(result[close.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return result
+    }
+
+    private static func firstStandaloneChannelCloseUpperBound(in text: String) -> String.Index? {
+        var boundary: String.Index?
+        text.enumerateSubstrings(
+            in: text.startIndex..<text.endIndex,
+            options: [.byLines, .substringNotRequired]
+        ) { _, lineRange, _, stop in
+            if text[lineRange].trimmingCharacters(in: .whitespacesAndNewlines)
+                .caseInsensitiveCompare("<channel|>") == .orderedSame
+            {
+                boundary = lineRange.upperBound
+                stop = true
+            }
+        }
+        return boundary
     }
 
     private static func stripLeadingThinkBlocks(_ text: String) -> String {

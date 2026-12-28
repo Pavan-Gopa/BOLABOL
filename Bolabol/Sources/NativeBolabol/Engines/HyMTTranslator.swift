@@ -92,9 +92,15 @@ actor HyMTTranslator {
         try Task.checkCancellation()
         if let loaded { return loaded }
         let model = HyMTModel()
-        try loadWeights(modelDirectory: directory, model: model, quantization: .init(groupSize: 64, bits: 4))
+        try await loadWeights(modelDirectory: directory, model: model, quantization: .init(groupSize: 64, bits: 4))
         loaded = (model, tokenizer)
         return (model, tokenizer)
+    }
+
+    func evict() {
+        eviction?.cancel()
+        eviction = nil
+        releaseWeights()
     }
 
     private func releaseWeights() {

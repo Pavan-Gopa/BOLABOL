@@ -10,6 +10,7 @@ public enum HotkeyTranslationMechanism: String, Codable, Equatable, Sendable {
     case none
     case nativeASR
     case polishing
+    case translationProvider
 }
 
 public struct HotkeyLanguageSnapshot: Equatable, Sendable {
@@ -89,6 +90,11 @@ public enum HotkeyLanguageSnapshotResolver {
     ///     ASR models (Whisper large-v3 full/medium/small multilingual → en).
     ///   - isGeminiCloud: Gemini dictation backend (natively translates to any).
     ///   - polishingCanTranslate: cloud provider with keys or downloaded MLX.
+    ///   - hasDedicatedTranslationProvider: true when a dedicated offline
+    ///     translation provider (e.g. Hy-MT2) is selected and installed.
+    ///   - preferDedicatedTranslationForPolishing: when true and a dedicated
+    ///     translator is active, polishing runs in the source language and the
+    ///     dedicated translator translates the polished result.
     public static func resolve(
         hotkeyTarget: HotkeyTarget,
         wantsTargetOutput: Bool,
@@ -96,7 +102,9 @@ public enum HotkeyLanguageSnapshotResolver {
         backend: TranscriptionModelDescriptor.Backend?,
         modelSupportsNativeTranslation: Bool,
         isGeminiCloud: Bool,
-        polishingCanTranslate: Bool
+        polishingCanTranslate: Bool,
+        hasDedicatedTranslationProvider: Bool = false,
+        preferDedicatedTranslationForPolishing: Bool = false
     ) -> HotkeyLanguageSnapshot {
         guard wantsTargetOutput,
               let rawCode = requestedTargetCode?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -120,26 +128,56 @@ public enum HotkeyLanguageSnapshotResolver {
                 )
             }
             // Native ASR translation is English-only (Whisper translate task).
-            guard code == "en", modelSupportsNativeTranslation else {
+            if code == "en", modelSupportsNativeTranslation {
+                _ = backend
+                return HotkeyLanguageSnapshot(
+                    wantsTarget: true,
+                    targetCode: code,
+                    mechanism: .nativeASR,
+                    hudLetter: TranscriptionLanguageOption.hudLabel(for: code),
+                    letterEnabled: true,
+                    hotkeyTarget: hotkeyTarget
+                )
+            }
+            guard hasDedicatedTranslationProvider else {
                 return .inactive(for: hotkeyTarget)
             }
-            _ = backend
             return HotkeyLanguageSnapshot(
                 wantsTarget: true,
                 targetCode: code,
-                mechanism: .nativeASR,
+                mechanism: .translationProvider,
                 hudLetter: TranscriptionLanguageOption.hudLabel(for: code),
                 letterEnabled: true,
                 hotkeyTarget: hotkeyTarget
             )
         case .note, .x2:
-            guard polishingCanTranslate else {
+            if preferDedicatedTranslationForPolishing && hasDedicatedTranslationProvider {
+                return HotkeyLanguageSnapshot(
+                    wantsTarget: true,
+                    targetCode: code,
+                    mechanism: .translationProvider,
+                    hudLetter: TranscriptionLanguageOption.hudLabel(for: code),
+                    letterEnabled: true,
+                    hotkeyTarget: hotkeyTarget
+                )
+            }
+            if polishingCanTranslate {
+                return HotkeyLanguageSnapshot(
+                    wantsTarget: true,
+                    targetCode: code,
+                    mechanism: .polishing,
+                    hudLetter: TranscriptionLanguageOption.hudLabel(for: code),
+                    letterEnabled: true,
+                    hotkeyTarget: hotkeyTarget
+                )
+            }
+            guard hasDedicatedTranslationProvider else {
                 return .inactive(for: hotkeyTarget)
             }
             return HotkeyLanguageSnapshot(
                 wantsTarget: true,
                 targetCode: code,
-                mechanism: .polishing,
+                mechanism: .translationProvider,
                 hudLetter: TranscriptionLanguageOption.hudLabel(for: code),
                 letterEnabled: true,
                 hotkeyTarget: hotkeyTarget

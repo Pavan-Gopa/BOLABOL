@@ -167,6 +167,28 @@ public extension PolishingModelCatalog {
                 quality: 4,
                 speed: 4
             ),
+            PolishingModelDescriptor(
+                id: "gemma4-e4b-it-4bit",
+                displayName: "Gemma 4 E4B 4-bit",
+                repositoryID: "mlx-community/gemma-4-e4b-it-4bit",
+                backend: .mlxSwiftLLM,
+                downloadSize: "~5.2 GB",
+                badge: "Gemma 4 · Fast",
+                description: "Compact Google Gemma 4 (4B effective) with strong Russian/English polishing and translation.",
+                quality: 4,
+                speed: 5
+            ),
+            PolishingModelDescriptor(
+                id: "gemma4-26b-a4b-it-4bit",
+                displayName: "Gemma 4 26B-A4B MoE 4-bit",
+                repositoryID: "mlx-community/gemma-4-26b-a4b-it-4bit",
+                backend: .mlxSwiftLLM,
+                downloadSize: "~15.4 GB",
+                badge: "Best Local · 32GB+",
+                description: "Gemma 4 Mixture-of-Experts (3.8B active/token). Near-cloud RU/EN polishing and translation on 32GB+ Macs.",
+                quality: 5,
+                speed: 4
+            ),
         ]
     )
     } catch {

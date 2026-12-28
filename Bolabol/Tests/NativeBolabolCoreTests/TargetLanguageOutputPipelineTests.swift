@@ -315,3 +315,52 @@ func pipelineZeroProviderBudgetPreservesPolishedSourceWithoutStartingWork() asyn
     #expect(outcome.text == pipelineRussian)
     #expect(outcome.kind == .sourceFallback)
 }
+
+@Test
+func pipelineRawTranslationProviderTranslatesRawText() async {
+    let outcome = await TargetLanguageOutputPipeline.run(
+        rawText: pipelineRussian,
+        polishText: nil,
+        polishSucceeded: false,
+        context: pipelineContext(target: .raw, mechanism: .translationProvider),
+        translate: { text, target in
+            #expect(text == pipelineRussian)
+            #expect(target == "en")
+            return pipelineEnglish
+        }
+    )
+    #expect(outcome.kind == .translated)
+    #expect(outcome.via == "translation-provider")
+    #expect(outcome.text == pipelineEnglish)
+}
+
+@Test
+func pipelinePolishingTranslationProviderTranslatesPolishedTextAndFallsBackOnError() async {
+    let polishedRussian = "Отполированный русский текст для проверки перевода."
+    let okOutcome = await TargetLanguageOutputPipeline.run(
+        rawText: pipelineRussian,
+        polishText: polishedRussian,
+        polishSucceeded: true,
+        context: pipelineContext(target: .x2, mechanism: .translationProvider),
+        translate: { text, target in
+            #expect(text == polishedRussian)
+            #expect(target == "en")
+            return pipelineEnglish
+        }
+    )
+    #expect(okOutcome.kind == .translated)
+    #expect(okOutcome.via == "translation-provider")
+    #expect(okOutcome.text == pipelineEnglish)
+
+    struct OfflineError: Error {}
+    let fallbackOutcome = await TargetLanguageOutputPipeline.run(
+        rawText: pipelineRussian,
+        polishText: polishedRussian,
+        polishSucceeded: true,
+        context: pipelineContext(target: .x2, mechanism: .translationProvider),
+        translate: { _, _ in throw OfflineError() }
+    )
+    #expect(fallbackOutcome.kind == .sourceFallback)
+    #expect(fallbackOutcome.reason == "translation-error")
+    #expect(fallbackOutcome.text == polishedRussian)
+}

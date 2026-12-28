@@ -51,9 +51,8 @@ actor MLXSwiftPolishingEngine: PolishingEngine {
             progress: { _ in }
         )
 
-        let workerResponse = try await MLXPolishWorkerClient(
-            workerURL: try workerExecutableURL()
-        ).polish(
+        let workerResponse = try await MLXWarmWorkerPool.shared.polish(
+            workerURL: try workerExecutableURL(),
             request: MLXPolishWorkerRequest(
                 model: model,
                 localModelDirectoryPath: localModelDirectory.path,
@@ -184,82 +183,255 @@ struct MLXPolishWorkerResponse: Codable, Sendable {
     let loadTimeMilliseconds: Int?
 }
 
-private struct MLXPolishWorkerClient {
-    let workerURL: URL
-    private let timeoutNanoseconds: UInt64 = 300 * 1_000_000_000
+private struct MLXPolishWorkerDaemonCommand: Codable, Sendable {
+    enum Action: String, Codable, Sendable {
+        case polish
+        case unload
+    }
 
-    func polish(request: MLXPolishWorkerRequest) async throws -> MLXPolishWorkerResponse {
-        let process = Process()
-        process.executableURL = workerURL
+    let action: Action
+    let request: MLXPolishWorkerRequest?
+}
+
+private struct MLXPolishWorkerDaemonReply: Codable, Sendable {
+    let ok: Bool
+    let response: MLXPolishWorkerResponse?
+    let error: String?
+}
+
+private final class WorkerStderrTail: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = Data()
+    private let maxBytes = 4096
+
+    func append(_ data: Data) {
+        guard !data.isEmpty else { return }
+        lock.withLock {
+            buffer.append(data)
+            if buffer.count > maxBytes {
+                buffer.removeFirst(buffer.count - maxBytes)
+            }
+        }
+    }
+
+    func text() -> String {
+        lock.withLock {
+            String(data: buffer, encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+    }
+}
+
+private final class WorkerLineReader: @unchecked Sendable {
+    private let handle: FileHandle
+    private let queue = DispatchQueue(label: "com.bolabol.mlx-worker.stdout")
+    private var buffer = Data()
+
+    init(handle: FileHandle) {
+        self.handle = handle
+    }
+
+    func readLine() async -> Data? {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                while true {
+                    if let newlineIndex = buffer.firstIndex(of: 0x0A) {
+                        let line = buffer.prefix(upTo: newlineIndex)
+                        buffer.removeSubrange(...newlineIndex)
+                        continuation.resume(returning: Data(line))
+                        return
+                    }
+                    let chunk = handle.availableData
+                    if chunk.isEmpty {
+                        if !buffer.isEmpty {
+                            let remaining = buffer
+                            buffer.removeAll()
+                            continuation.resume(returning: remaining)
+                        } else {
+                            continuation.resume(returning: nil)
+                        }
+                        return
+                    }
+                    buffer.append(chunk)
+                }
+            }
+        }
+    }
+}
+
+/// Keeps one `--daemon` `NativeBolabolPolishWorker` process warm across requests
+/// so model weights stay loaded in Metal memory. Evicts after 5 minutes of idle
+/// time or immediately via `evict()`.
+actor MLXWarmWorkerPool {
+    static let shared = MLXWarmWorkerPool()
+
+    private let idleEvictionSeconds: Duration = .seconds(300)
+    private let requestTimeoutNanoseconds: UInt64 = 300 * 1_000_000_000
+
+    private var process: Process?
+    private var workerURL: URL?
+    private var stdinHandle: FileHandle?
+    private var lineReader: WorkerLineReader?
+    private var stderrTail: WorkerStderrTail?
+    private var evictionTask: Task<Void, Never>?
+
+    func polish(
+        workerURL: URL,
+        request: MLXPolishWorkerRequest
+    ) async throws -> MLXPolishWorkerResponse {
+        evictionTask?.cancel()
+        evictionTask = nil
+        defer { scheduleEviction() }
+
+        let command = MLXPolishWorkerDaemonCommand(action: .polish, request: request)
+        var payload = try JSONEncoder().encode(command)
+        payload.append(0x0A)
+
+        // Retry once only if a stale idle daemon exited before accepting the write.
+        var lastError: Error?
+        for attempt in 0..<2 {
+            do {
+                let (reader, tail, stdin, proc) = try ensureDaemon(workerURL: workerURL)
+                try writeAll(payload, to: stdin)
+                let lineData = try await waitForLine(reader: reader, process: proc)
+                guard let lineData else {
+                    let stderrText = tail.text()
+                    let status = proc.isRunning ? Int32(-1) : proc.terminationStatus
+                    resetProcess()
+                    throw MLXSwiftPolishingError.workerFailed(
+                        readableWorkerError(
+                            stderrText.isEmpty ? nil : stderrText,
+                            terminationStatus: status
+                        )
+                    )
+                }
+                let reply = try JSONDecoder().decode(MLXPolishWorkerDaemonReply.self, from: lineData)
+                if reply.ok, let response = reply.response {
+                    return response
+                }
+                let message = reply.error ?? "MLX worker returned an empty error."
+                throw MLXSwiftPolishingError.workerFailed(readableWorkerError(message, terminationStatus: 1))
+            } catch let error as MLXSwiftPolishingError {
+                throw error
+            } catch is CancellationError {
+                resetProcess()
+                throw CancellationError()
+            } catch {
+                resetProcess()
+                lastError = error
+                if attempt == 1 { break }
+            }
+        }
+        throw lastError ?? MLXSwiftPolishingError.workerFailed("MLX worker failed unexpectedly.")
+    }
+
+    func evict() {
+        evictionTask?.cancel()
+        evictionTask = nil
+        resetProcess()
+    }
+
+    private func scheduleEviction() {
+        evictionTask?.cancel()
+        evictionTask = Task { [weak self, idleEvictionSeconds] in
+            try? await Task.sleep(for: idleEvictionSeconds)
+            guard !Task.isCancelled else { return }
+            await self?.evict()
+        }
+    }
+
+    private func ensureDaemon(
+        workerURL: URL
+    ) throws -> (WorkerLineReader, WorkerStderrTail, FileHandle, Process) {
+        if let proc = process,
+           proc.isRunning,
+           self.workerURL == workerURL,
+           let reader = lineReader,
+           let tail = stderrTail,
+           let stdin = stdinHandle {
+            return (reader, tail, stdin, proc)
+        }
+
+        resetProcess()
+
+        let proc = Process()
+        proc.executableURL = workerURL
+        proc.arguments = ["--daemon"]
 
         let standardInput = Pipe()
         let standardOutput = Pipe()
         let standardError = Pipe()
-        process.standardInput = standardInput
-        process.standardOutput = standardOutput
-        process.standardError = standardError
+        proc.standardInput = standardInput
+        proc.standardOutput = standardOutput
+        proc.standardError = standardError
 
-        let termination = WorkerProcessTermination()
-        process.terminationHandler = { _ in
-            termination.finish()
+        let tail = WorkerStderrTail()
+        standardError.fileHandleForReading.readabilityHandler = { handle in
+            tail.append(handle.availableData)
         }
 
-        try process.run()
-        let payload = try JSONEncoder().encode(request)
-        standardInput.fileHandleForWriting.write(payload)
-        try standardInput.fileHandleForWriting.close()
+        try proc.run()
+        let reader = WorkerLineReader(handle: standardOutput.fileHandleForReading)
 
+        self.process = proc
+        self.workerURL = workerURL
+        self.stdinHandle = standardInput.fileHandleForWriting
+        self.lineReader = reader
+        self.stderrTail = tail
+
+        return (reader, tail, standardInput.fileHandleForWriting, proc)
+    }
+
+    private func resetProcess() {
+        if let handle = stdinHandle {
+            try? handle.close()
+        }
+        if let proc = process {
+            if let stderrPipe = proc.standardError as? Pipe {
+                stderrPipe.fileHandleForReading.readabilityHandler = nil
+            }
+            if proc.isRunning {
+                proc.terminate()
+            }
+        }
+        process = nil
+        workerURL = nil
+        stdinHandle = nil
+        lineReader = nil
+        stderrTail = nil
+    }
+
+    private func writeAll(_ data: Data, to handle: FileHandle) throws {
+        try handle.write(contentsOf: data)
+    }
+
+    private func waitForLine(
+        reader: WorkerLineReader,
+        process: Process
+    ) async throws -> Data? {
         try await withTaskCancellationHandler {
-            try await waitForWorker(termination, process: process)
+            try await withThrowingTaskGroup(of: Data?.self) { group in
+                group.addTask {
+                    await reader.readLine()
+                }
+                group.addTask { [requestTimeoutNanoseconds] in
+                    try await Task.sleep(nanoseconds: requestTimeoutNanoseconds)
+                    if process.isRunning {
+                        process.terminate()
+                    }
+                    throw MLXSwiftPolishingError.workerFailed(
+                        "MLX worker timed out after 300 seconds."
+                    )
+                }
+
+                let first = try await group.next() ?? nil
+                group.cancelAll()
+                return first
+            }
         } onCancel: {
             if process.isRunning {
                 process.terminate()
             }
-        }
-
-        let outputData = standardOutput.fileHandleForReading.readDataToEndOfFile()
-        let errorData = standardError.fileHandleForReading.readDataToEndOfFile()
-        let errorMessage = String(data: errorData, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        guard process.terminationStatus == 0 else {
-            throw MLXSwiftPolishingError.workerFailed(
-                readableWorkerError(
-                    errorMessage,
-                    terminationStatus: process.terminationStatus
-                )
-            )
-        }
-
-        do {
-            return try JSONDecoder().decode(MLXPolishWorkerResponse.self, from: outputData)
-        } catch {
-            throw MLXSwiftPolishingError.workerFailed(
-                "Worker returned an invalid response: \(error.localizedDescription)"
-            )
-        }
-    }
-
-    private func waitForWorker(
-        _ termination: WorkerProcessTermination,
-        process: Process
-    ) async throws {
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask {
-                await termination.wait()
-            }
-            group.addTask {
-                try await Task.sleep(nanoseconds: timeoutNanoseconds)
-                if process.isRunning {
-                    process.terminate()
-                }
-                throw MLXSwiftPolishingError.workerFailed(
-                    "MLX worker timed out after 300 seconds."
-                )
-            }
-
-            try await group.next()
-            group.cancelAll()
         }
     }
 
@@ -281,40 +453,6 @@ private struct MLXPolishWorkerClient {
         }
 
         return message
-    }
-}
-
-private final class WorkerProcessTermination: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Void, Never>?
-    private var isFinished = false
-
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            let shouldResumeNow = lock.withLock {
-                if isFinished {
-                    return true
-                }
-
-                self.continuation = continuation
-                return false
-            }
-
-            if shouldResumeNow {
-                continuation.resume()
-            }
-        }
-    }
-
-    func finish() {
-        let continuation = lock.withLock {
-            isFinished = true
-            let continuation = self.continuation
-            self.continuation = nil
-            return continuation
-        }
-
-        continuation?.resume()
     }
 }
 

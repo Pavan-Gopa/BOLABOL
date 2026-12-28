@@ -17,6 +17,7 @@ final class PolishingEngineStore: ObservableObject {
     /// Shared with the `translation.providerID` AppStorage in ContentView /
     /// TranslationModalView so provider removal can clear a stale selection.
     private static let translationProviderDefaultsKey = "translation.providerID"
+    private static let dismissedCustomModelPathsDefaultsKey = "polishing.dismissedCustomModelPaths"
 
     let catalog: PolishingModelCatalog
 
@@ -57,6 +58,9 @@ final class PolishingEngineStore: ObservableObject {
             if selectedEngineID != Self.disabledEngineID {
                 userDefaults.set(selectedEngineID, forKey: Self.lastNonDisabledEngineDefaultsKey)
             }
+            if oldValue == Self.mlxSwiftEngineID && selectedEngineID != Self.mlxSwiftEngineID {
+                Task { await MLXWarmWorkerPool.shared.evict() }
+            }
             refreshPreparationSnapshot()
         }
     }
@@ -67,7 +71,8 @@ final class PolishingEngineStore: ObservableObject {
         userDefaults: UserDefaults = .standard,
         fileManager: FileManager = .default,
         modelsDirectory: URL? = nil,
-        credentialStore: any APIProviderCredentialStoring = KeychainAPIProviderCredentialStore()
+        credentialStore: any APIProviderCredentialStoring = KeychainAPIProviderCredentialStore(),
+        scanner: LocalModelScanner = LocalModelScanner()
     ) {
         self.catalog = catalog
         self.ruleEngine = ruleEngine
@@ -77,7 +82,7 @@ final class PolishingEngineStore: ObservableObject {
         self.modelsDirectory = modelsDirectory ?? MLXSwiftPolishingEngine.defaultModelDirectory(
             fileManager: fileManager
         )
-        self.scanner = LocalModelScanner()
+        self.scanner = scanner
         self.settings = Self.loadModelSettings(from: userDefaults)
         let loadedAPISettings = Self.hydratedAPISettings(
             Self.loadAPISettings(from: userDefaults),
@@ -400,18 +405,96 @@ final class PolishingEngineStore: ObservableObject {
 
     func remove(_ model: PolishingModelDescriptor) {
         if model.isCustom {
-            removeCustomModel(model)
+            dismissCustomModel(model)
             return
         }
+        Task { await MLXWarmWorkerPool.shared.evict() }
         try? fileManager.removeItem(at: cacheDirectory(for: model))
+        try? fileManager.removeItem(at: directCacheDirectory(for: model))
         if let localURL = settings.installationState(for: model.id).localURL,
            localURL.path.hasPrefix(modelsDirectory.path) {
             try? fileManager.removeItem(at: localURL)
         }
 
-        mlxEngines[model.id] = nil
+        mlxEngines = mlxEngines.filter { key, _ in
+            key != model.id && !key.hasPrefix("\(model.id)|")
+        }
         settings.remove(modelID: model.id)
         refreshPreparationSnapshot()
+    }
+
+    /// Removes a scanned custom model from the list only and remembers its path
+    /// so subsequent scans will not re-add it while the folder still exists.
+    func dismissCustomModel(_ model: PolishingModelDescriptor) {
+        if let path = model.localDirectoryURL?.standardizedFileURL.path, !path.isEmpty {
+            var dismissed = dismissedCustomModelPaths
+            dismissed.insert(path)
+            saveDismissedCustomModelPaths(dismissed)
+        }
+        mlxEngines = mlxEngines.filter { key, _ in
+            key != model.id && !key.hasPrefix("\(model.id)|")
+        }
+        settings.removeCustomModel(id: model.id)
+        refreshPreparationSnapshot()
+    }
+
+    /// Moves a scanned custom model's folder (or its enclosing HuggingFace
+    /// `models--*` cache directory when inside `modelsDirectory` or
+    /// `~/.cache/huggingface/hub`) to the Trash, falling back to direct removal
+    /// only when strictly inside `modelsDirectory`.
+    func deleteCustomModelFromDisk(_ model: PolishingModelDescriptor) {
+        Task { await MLXWarmWorkerPool.shared.evict() }
+        if let localURL = model.localDirectoryURL?.standardizedFileURL {
+            let targetURL = deletionTargetURL(forCustomModelURL: localURL)
+            do {
+                try fileManager.trashItem(at: targetURL, resultingItemURL: nil)
+            } catch {
+                let modelsPath = modelsDirectory.standardizedFileURL.path
+                let targetPath = targetURL.standardizedFileURL.path
+                if targetPath.hasPrefix(modelsPath + "/") {
+                    try? fileManager.removeItem(at: targetURL)
+                }
+            }
+            var dismissed = dismissedCustomModelPaths
+            dismissed.remove(localURL.path)
+            saveDismissedCustomModelPaths(dismissed)
+        }
+
+        mlxEngines = mlxEngines.filter { key, _ in
+            key != model.id && !key.hasPrefix("\(model.id)|")
+        }
+        settings.removeCustomModel(id: model.id)
+        refreshPreparationSnapshot()
+    }
+
+    private func deletionTargetURL(forCustomModelURL localURL: URL) -> URL {
+        // Match `<root>/models--<org>--<name>/snapshots/<rev>`
+        let snapshotsDir = localURL.deletingLastPathComponent()
+        if snapshotsDir.lastPathComponent == "snapshots" {
+            let repoCacheDir = snapshotsDir.deletingLastPathComponent()
+            if repoCacheDir.lastPathComponent.hasPrefix("models--") {
+                let rootDir = repoCacheDir.deletingLastPathComponent().standardizedFileURL.path
+                let modelsRoot = modelsDirectory.standardizedFileURL.path
+                let hfHubRoot = fileManager.homeDirectoryForCurrentUser
+                    .appendingPathComponent(".cache/huggingface/hub", isDirectory: true)
+                    .standardizedFileURL.path
+                if rootDir == modelsRoot
+                    || rootDir.hasPrefix(modelsRoot + "/")
+                    || rootDir == hfHubRoot
+                    || rootDir.hasPrefix(hfHubRoot + "/") {
+                    return repoCacheDir
+                }
+            }
+        }
+        return localURL
+    }
+
+    private var dismissedCustomModelPaths: Set<String> {
+        Set(userDefaults.stringArray(forKey: Self.dismissedCustomModelPathsDefaultsKey) ?? [])
+    }
+
+    private func saveDismissedCustomModelPaths(_ paths: Set<String>) {
+        userDefaults.set(Array(paths).sorted(), forKey: Self.dismissedCustomModelPathsDefaultsKey)
     }
 
     // MARK: - Local Model Scanning
@@ -427,9 +510,26 @@ final class PolishingEngineStore: ObservableObject {
             scannerCopy.scanAll()
         }.value
 
-        // Filter out models already in catalog (by repositoryID)
+        // Prune dismissed paths that no longer exist on disk.
+        let existingDismissed = dismissedCustomModelPaths.filter {
+            fileManager.fileExists(atPath: $0)
+        }
+        if existingDismissed.count != dismissedCustomModelPaths.count {
+            saveDismissedCustomModelPaths(existingDismissed)
+        }
+
+        // Filter out models already in catalog (by repositoryID) and dismissed paths
         let catalogRepoIDs = Set(catalog.models.map(\.repositoryID))
-        let newModels = scanResult.models.filter { !catalogRepoIDs.contains($0.repositoryID) }
+        let newModels = scanResult.models.filter { model in
+            if catalogRepoIDs.contains(model.repositoryID) {
+                return false
+            }
+            if let path = model.localDirectoryURL?.standardizedFileURL.path,
+               existingDismissed.contains(path) {
+                return false
+            }
+            return true
+        }
 
         settings.addCustomModels(newModels)
 
@@ -1046,7 +1146,9 @@ final class PolishingEngineStore: ObservableObject {
         "qwen35-2b-4bit",
         "qwen35-4b-4bit",
         "qwen35-9b-4bit",
-        "nemotron3-nano-4b-4bit"
+        "nemotron3-nano-4b-4bit",
+        "gemma4-e4b-it-4bit",
+        "gemma4-26b-a4b-it-4bit"
     ]
 
     private static let directDownloadProgressStepBytes: Int64 = 512 * 1024

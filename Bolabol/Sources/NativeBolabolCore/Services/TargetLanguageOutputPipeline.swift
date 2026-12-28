@@ -114,6 +114,42 @@ public enum TargetLanguageOutputPipeline {
             return Outcome(text: rawText, verifiedCode: nil, kind: .verifiedNative)
         }
 
+        // Dedicated translation provider (e.g. offline Hy-MT2) for Raw+E or
+        // source-polished V1/V2+E. Never calls the LLM for translation.
+        if snapshot.mechanism == .translationProvider {
+            let sourceForTranslation: String
+            if polishSucceeded,
+               let polishText,
+               !polishText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                sourceForTranslation = polishText
+            } else {
+                sourceForTranslation = rawText
+            }
+            if let translate, context.remaining() > 0 {
+                do {
+                    let translated = try await CloudKeyFailover.withTimeout(
+                        seconds: min(context.budget.translationSeconds, context.remaining())
+                    ) {
+                        try await translate(sourceForTranslation, target)
+                    }
+                    let decision = verifier(translated)
+                    if isPass(decision) {
+                        return Outcome(text: translated, verifiedCode: verifiedCode(decision), kind: .translated, via: "translation-provider")
+                    }
+                    return fallback(reason: "translation-wrong-language")
+                } catch {
+                    if context.remaining() <= 0 {
+                        return fallback(reason: "deadline")
+                    }
+                    return fallback(reason: "translation-error")
+                }
+            }
+            if context.remaining() <= 0 {
+                return fallback(reason: "deadline")
+            }
+            return fallback(reason: "translation-unavailable")
+        }
+
         // Raw + native ASR: verify only, never call an LLM.
         if snapshot.mechanism == .nativeASR || snapshot.hotkeyTarget == .raw {
             let decision = verifier(rawText)

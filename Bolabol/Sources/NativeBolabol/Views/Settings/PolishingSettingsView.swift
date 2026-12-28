@@ -73,6 +73,7 @@ private struct PolishingModelRow: View {
     @EnvironmentObject private var generalSettingsStore: GeneralSettingsStore
     @EnvironmentObject private var polishingEngineStore: PolishingEngineStore
     let model: PolishingModelDescriptor
+    @State private var showingCustomDeleteAlert = false
 
     var body: some View {
         let state = polishingEngineStore.installationState(for: model)
@@ -163,13 +164,20 @@ private struct PolishingModelRow: View {
 
                 if state.status == .downloaded || model.isCustom {
                     Button(role: .destructive) {
-                        polishingEngineStore.remove(model)
+                        if model.isCustom {
+                            showingCustomDeleteAlert = true
+                        } else {
+                            polishingEngineStore.remove(model)
+                        }
                     } label: {
-                        Label(
-                            model.isCustom ? generalSettingsStore.text(.remove) : generalSettingsStore.text(.delete),
-                            systemImage: model.isCustom ? "xmark.circle" : "trash"
-                        )
+                        HStack(spacing: 4) {
+                            Image(systemName: "trash")
+                            Text(generalSettingsStore.text(.delete))
+                        }
+                        .foregroundStyle(.red)
                     }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
                     .controlSize(.small)
                     .help(model.isCustom ? generalSettingsStore.text(.removeCustomModelHelp) : "")
                 }
@@ -180,6 +188,24 @@ private struct PolishingModelRow: View {
         .overlay {
             RoundedRectangle(cornerRadius: 8)
                 .stroke(.separator.opacity(0.5))
+        }
+        .alert(
+            generalSettingsStore.text(.deleteCustomModelTitle),
+            isPresented: $showingCustomDeleteAlert
+        ) {
+            Button(generalSettingsStore.text(.deleteFilesFromDisk), role: .destructive) {
+                polishingEngineStore.deleteCustomModelFromDisk(model)
+            }
+            Button(generalSettingsStore.text(.hideFromListOnly)) {
+                polishingEngineStore.dismissCustomModel(model)
+            }
+            Button(generalSettingsStore.text(.cancel), role: .cancel) {}
+        } message: {
+            Text(generalSettingsStore.formattedText(
+                .deleteCustomModelMessage,
+                model.displayName,
+                model.localDirectoryURL?.path ?? ""
+            ))
         }
     }
 

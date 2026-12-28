@@ -58,8 +58,9 @@ pkill -x "$SWIFT_PRODUCT_NAME" >/dev/null 2>&1 || true
 echo "=== Building executable targets in Release configuration ==="
 swift build -c release --arch arm64 --product "$SWIFT_PRODUCT_NAME"
 swift build -c release --arch arm64 --product "$WORKER_NAME"
-BUILD_BINARY="$(swift build -c release --arch arm64 --show-bin-path)/$SWIFT_PRODUCT_NAME"
-BUILD_WORKER_BINARY="$(swift build -c release --arch arm64 --show-bin-path)/$WORKER_NAME"
+BUILD_BIN_DIR="$(swift build -c release --arch arm64 --show-bin-path)"
+BUILD_BINARY="$BUILD_BIN_DIR/$SWIFT_PRODUCT_NAME"
+BUILD_WORKER_BINARY="$BUILD_BIN_DIR/$WORKER_NAME"
 
 metal_toolchain_id() {
   local xcode_developer_dir
@@ -117,16 +118,29 @@ fi
 
 echo "=== Preparing Release App Bundle ==="
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_MACOS"
+mkdir -p "$APP_MACOS" "$APP_RESOURCES"
 cp "$BUILD_BINARY" "$APP_BINARY"
 cp "$BUILD_WORKER_BINARY" "$WORKER_BINARY"
 if [[ -f "$MLX_METALLIB_SOURCE" ]]; then
   cp "$MLX_METALLIB_SOURCE" "$MLX_METALLIB_DESTINATION"
 fi
+MLX_RESOURCE_BUNDLE="$BUILD_BIN_DIR/mlx-swift_Cmlx.bundle"
+if [[ -d "$MLX_RESOURCE_BUNDLE" ]]; then
+  rm -rf "$APP_RESOURCES/mlx-swift_Cmlx.bundle"
+  cp -R "$MLX_RESOURCE_BUNDLE" "$APP_RESOURCES/mlx-swift_Cmlx.bundle"
+  if [[ ! -f "$MLX_METALLIB_DESTINATION" ]]; then
+    for candidate_metallib in \
+      "$MLX_RESOURCE_BUNDLE/Contents/Resources/default.metallib" \
+      "$MLX_RESOURCE_BUNDLE/default.metallib"; do
+      if [[ -f "$candidate_metallib" ]]; then
+        cp "$candidate_metallib" "$MLX_METALLIB_DESTINATION"
+        break
+      fi
+    done
+  fi
+fi
 chmod +x "$APP_BINARY"
 chmod +x "$WORKER_BINARY"
-
-mkdir -p "$APP_RESOURCES"
 
 # Copy the native app icon and tray template assets into the bundle.
 ICON_SRC="$ROOT_DIR/Sources/NativeBolabol/Resources/AppIcon.icns"

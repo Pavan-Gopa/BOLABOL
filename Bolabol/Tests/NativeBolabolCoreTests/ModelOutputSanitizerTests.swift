@@ -236,3 +236,21 @@ func modelOutputSanitizerUnwrapsWholeOutputFenceWithPunctuatedLanguageTag() {
     let answer = "I would like to explain C++ templates without changing this English sentence."
     #expect(ModelOutputSanitizer.sanitize("```c++\n\(answer)\n```") == answer)
 }
+
+@Test
+func modelOutputSanitizerStripsGemma4ChannelThoughtBlocks() {
+    let closed = "<|channel>thought\nLet's translate carefully.\n<channel|>Final English answer."
+    #expect(ModelOutputSanitizer.sanitize(closed) == "Final English answer.")
+
+    let emptyThought = "<|channel>thought\n<channel|>Final answer."
+    #expect(ModelOutputSanitizer.sanitize(emptyThought) == "Final answer.")
+
+    let unclosed = "<|channel>thought\nStill reasoning without closing."
+    #expect(ModelOutputSanitizer.sanitize(unclosed).isEmpty)
+
+    let preOpenedStandaloneCloser = "Pre-opened reasoning.\n<channel|>\nPolished answer."
+    #expect(ModelOutputSanitizer.sanitize(preOpenedStandaloneCloser) == "Polished answer.")
+
+    let normalProse = "Just clean prose with no special tokens."
+    #expect(ModelOutputSanitizer.sanitize(normalProse) == normalProse)
+}

@@ -32,6 +32,7 @@ struct ContentView: View {
     @State private var translationTranslatedText = ""
     @AppStorage("translation.targetLanguage") private var translationTargetLanguage = "English"
     @AppStorage("translation.providerID") private var translationProviderID = ""
+    @AppStorage("translation.preferDedicatedTranslatorForPolishing") private var preferDedicatedTranslatorForPolishing = true
     @State private var pendingHotkeyTarget: HotkeyTarget?
     @State private var pendingHotkeyOutputMode: HotkeyOutputMode?
     @State private var pendingHotkeySourcePID: pid_t?
@@ -1620,9 +1621,14 @@ struct ContentView: View {
         transcriptionModelStore.settings.backend == .geminiCloud
     }
 
+    private var isDedicatedOfflineTranslatorActive: Bool {
+        translationProviderID == HyMTAssets.providerID && HyMTAssets.isInstalled(at: HyMTAssets.directory)
+    }
+
     /// ADR-029: the one resolver for idle HUD and session freeze.
-    /// Capability-truthful: Raw+E only for native ASR translation, V1/V2+E
-    /// only when the polishing engine can translate.
+    /// Capability-truthful: Raw+E for native ASR translation or a dedicated
+    /// offline translator; V1/V2+E when polishing or the dedicated translator
+    /// can translate.
     private func frozenSnapshot(for target: HotkeyTarget, wantsTarget: Bool) -> HotkeyLanguageSnapshot {
         HotkeyLanguageSnapshotResolver.resolve(
             hotkeyTarget: target,
@@ -1631,7 +1637,9 @@ struct ContentView: View {
             backend: hudLanguageBackend,
             modelSupportsNativeTranslation: activeModelSupportsNativeTranslation,
             isGeminiCloud: isGeminiCloudBackend,
-            polishingCanTranslate: polishingEngineStore.isActiveEngineTranslationCapable
+            polishingCanTranslate: polishingEngineStore.isActiveEngineTranslationCapable,
+            hasDedicatedTranslationProvider: isDedicatedOfflineTranslatorActive,
+            preferDedicatedTranslationForPolishing: preferDedicatedTranslatorForPolishing
         )
     }
 
@@ -1740,6 +1748,7 @@ struct ContentView: View {
         }
         if target == .raw {
             if activeModelSupportsNativeTranslation
+                || isDedicatedOfflineTranslatorActive
                 || transcriptionModelStore.activeModel?.isMultilingualGigaAM == true {
                 return true
             }
@@ -1750,7 +1759,7 @@ struct ContentView: View {
             }
             return false
         }
-        return polishingEngineStore.isActiveEngineTranslationCapable
+        return polishingEngineStore.isActiveEngineTranslationCapable || isDedicatedOfflineTranslatorActive
     }
 
     /// Verified Canary source choices from capabilities + the speech pair —
@@ -1781,14 +1790,20 @@ struct ContentView: View {
             if snapshot.wantsTarget {
                 return .target
             }
+            if currentHUDTarget != .raw || isDedicatedOfflineTranslatorActive {
+                return .auto
+            }
             return pendingHotkeySession?.plan.languageMode ?? .auto
         }
-        if let sessionPlan = pendingHotkeySession?.plan {
+        if currentHUDTarget == .raw, !isDedicatedOfflineTranslatorActive, let sessionPlan = pendingHotkeySession?.plan {
             return sessionPlan.languageMode
         }
         let idle = frozenSnapshot(for: currentHUDTarget, wantsTarget: effectiveHUDForceTargetLanguage)
         if idle.wantsTarget {
             return .target
+        }
+        if currentHUDTarget != .raw || isDedicatedOfflineTranslatorActive {
+            return .auto
         }
         if transcriptionModelStore.activeModel?.backend == .canaryCoreML {
             return idleCanarySourceChoices.count > 1 ? .switchable : .fixed
@@ -1805,14 +1820,20 @@ struct ContentView: View {
             if snapshot.wantsTarget {
                 return snapshot.hudLetter
             }
+            if currentHUDTarget != .raw || isDedicatedOfflineTranslatorActive {
+                return autoTranslationLanguageLabel
+            }
             return pendingHotkeySession?.plan.hudLanguageLabel ?? snapshot.hudLetter
         }
-        if let sessionPlan = pendingHotkeySession?.plan {
+        if currentHUDTarget == .raw, !isDedicatedOfflineTranslatorActive, let sessionPlan = pendingHotkeySession?.plan {
             return sessionPlan.hudLanguageLabel
         }
         let idle = frozenSnapshot(for: currentHUDTarget, wantsTarget: effectiveHUDForceTargetLanguage)
         if idle.wantsTarget {
             return idle.hudLetter
+        }
+        if currentHUDTarget != .raw || isDedicatedOfflineTranslatorActive {
+            return autoTranslationLanguageLabel
         }
         if transcriptionModelStore.activeModel?.backend == .canaryCoreML {
             let languages = generalSettingsStore.speechLanguages
@@ -1831,7 +1852,7 @@ struct ContentView: View {
         dismissLanguagePickerPopover()
         let languages = generalSettingsStore.speechLanguages
 
-        if currentHUDTarget == .raw {
+        if currentHUDTarget == .raw && !isDedicatedOfflineTranslatorActive {
             let model = pendingHotkeySession?.plan.model ?? transcriptionModelStore.activeModel
             if model?.isMultilingualGigaAM == true {
                 let choices = ["auto"] + languages.orderedDistinctCodes.filter {
@@ -1999,7 +2020,7 @@ struct ContentView: View {
         let purpose: HUDLanguageMenuPolicy.PickerPurpose
         switch backend {
         case .canaryCoreML, .gigaAMCoreML:
-            if currentHUDTarget == .raw {
+            if currentHUDTarget == .raw && !isDedicatedOfflineTranslatorActive {
                 if backend == .gigaAMCoreML {
                     currentCode = sessionPlan?.requestedLanguageCode
                         ?? (transcriptionModelStore.activeModel?.isMultilingualGigaAM == true ? gigaAMSource : "ru")
@@ -2072,7 +2093,7 @@ struct ContentView: View {
         guard let backend else { return }
 
         let normalizedCode = code.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if currentHUDTarget != .raw {
+        if currentHUDTarget != .raw || isDedicatedOfflineTranslatorActive {
             applyTargetSelection(normalizedCode, backend: backend)
             return
         }
@@ -2220,7 +2241,7 @@ struct ContentView: View {
             humorLevel: hotkeySettingsStore.settings.humorLevel,
             humorSliderEnabled: hotkeySettingsStore.settings.humorSliderEnabled,
             languageControlEnabled: languageControlEnabled,
-            sessionPlan: isExplicitCoreMLBackend ? pendingHotkeySession?.plan : nil
+            sessionPlan: (next == .raw && isExplicitCoreMLBackend && !isDedicatedOfflineTranslatorActive) ? pendingHotkeySession?.plan : nil
         )
     }
     /// The HUD is a live preference control. Its value is persisted immediately,

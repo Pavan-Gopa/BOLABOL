@@ -339,8 +339,14 @@ private struct TranscriptionModelRow: View {
                     Button(role: .destructive) {
                         transcriptionModelStore.remove(model)
                     } label: {
-                        Label(generalSettingsStore.text(.delete), systemImage: "trash")
+                        HStack(spacing: 4) {
+                            Image(systemName: "trash")
+                            Text(generalSettingsStore.text(.delete))
+                        }
+                        .foregroundStyle(.red)
                     }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
                     .controlSize(.small)
                 }
             }

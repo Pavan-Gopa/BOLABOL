@@ -1,6 +1,5 @@
 import AVFoundation
 import Combine
-import CoreAudio
 import Foundation
 import NativeBolabolCore
 
@@ -13,25 +12,9 @@ final class AudioRecorder: ObservableObject {
     }
 
     struct InputDeviceStatus: Equatable {
-        enum Availability: Equatable {
-            case unknown
-            case available
-            case unavailable
-        }
-
-        var availability: Availability
-        var deviceName: String?
-        var message: String?
-
-        var isAvailable: Bool {
-            availability == .available
-        }
-
-        static let unknown = InputDeviceStatus(
-            availability: .unknown,
-            deviceName: nil,
-            message: nil
-        )
+        let deviceName: String?
+        let message: String?
+        var isAvailable: Bool { message == nil }
     }
 
     @Published private(set) var isRecording = false
@@ -39,7 +22,11 @@ final class AudioRecorder: ObservableObject {
     @Published private(set) var inputLevel: Float = 0
     @Published private(set) var frequencyBands: [Float] = Array(repeating: 0.08, count: 40)
     @Published private(set) var permissionState: PermissionState = .unknown
-    @Published private(set) var inputDeviceStatus: InputDeviceStatus = .unknown
+    @Published private(set) var inputs: AudioInputState
+    private let inputStore: AudioInputStore
+    private var inputSubscription: AnyCancellable?
+    private var isStarting = false
+    @Published private var inputFailed = false
     @Published private(set) var errorMessage: String?
 
     /// Recreated on every `start()`: a long-lived engine keeps the input device and
@@ -54,7 +41,6 @@ final class AudioRecorder: ObservableObject {
     private var currentFormat: AVAudioFormat?
     private var startedAt: Date?
     private var elapsedTimer: Timer?
-    private var inputDeviceMonitorTimer: Timer?
     private var smoothedFrequencyBands = Array(repeating: Float(0.08), count: 40)
     private var didInstallInputTap = false
 
@@ -62,32 +48,70 @@ final class AudioRecorder: ObservableObject {
         textProvider: @escaping (AppTextKey) -> String = {
             AppText.localized($0, language: .english)
         },
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        inputStore: AudioInputStore = .shared
     ) {
         self.textProvider = textProvider
         self.fileManager = fileManager
         self.recordingsDirectory = Self.defaultRecordingsDirectory(fileManager: fileManager)
-        refreshInputDeviceStatus()
-        startInputDeviceMonitor()
+        self.inputStore = inputStore
+        self.inputs = inputStore.state
+        inputSubscription = inputStore.$state.dropFirst().sink { [weak self] state in
+            guard let self else { return }
+            if isRecording {
+                // Keep the original route until Stop. Preserve the partial file if
+                // hardware disappears so the usual Stop action can still save it.
+                if let active = inputs.device, !state.inventory.contains(active) {
+                    engine.pause()
+                    inputFailed = true
+                    errorMessage = inputDeviceStatus.message
+                }
+                return
+            }
+            let clearError = inputFailed || !inputs.isAvailable
+            inputs = state
+            inputFailed = false
+            if clearError { errorMessage = nil }
+        }
     }
 
     func setTextProvider(_ provider: @escaping (AppTextKey) -> String) {
         textProvider = provider
     }
 
+    var inputDeviceStatus: InputDeviceStatus {
+        var name = inputs.device?.name ?? inputs.selection?.name
+        if let channel = inputs.selection?.channel, let deviceName = name {
+            let channelName = String(format: textProvider(.audioInputChannel), channel)
+            name = "\(deviceName) · \(channelName)"
+        }
+        if inputs.isAvailable && !inputFailed {
+            return InputDeviceStatus(deviceName: name, message: nil)
+        }
+        let message = name.map { String(format: textProvider(.audioInputUnavailable), $0) }
+            ?? textProvider(.audioInputNoDevice)
+        return InputDeviceStatus(deviceName: name, message: message)
+    }
+
     @discardableResult
     func refreshInputDeviceStatus() -> InputDeviceStatus {
-        let status = Self.currentInputDeviceStatus(textProvider: textProvider)
-        inputDeviceStatus = status
-        if status.isAvailable,
-           errorMessage == textProvider(.audioInputNoDevice) {
+        if inputFailed, !isRecording {
+            inputFailed = false
             errorMessage = nil
         }
-        return status
+        inputStore.refresh()
+        return inputDeviceStatus
+    }
+
+    func selectInput(_ device: AudioInputDevice?, channel: Int? = nil) {
+        guard !isRecording, !isStarting else { return }
+        inputStore.select(device, channel: channel)
     }
 
     func start() async {
-        guard !isRecording else { return }
+        guard !isRecording, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
         errorMessage = nil
 
         let inputStatus = refreshInputDeviceStatus()
@@ -103,7 +127,7 @@ final class AudioRecorder: ObservableObject {
 
         do {
             let refreshedInputStatus = refreshInputDeviceStatus()
-            guard refreshedInputStatus.isAvailable else {
+            guard refreshedInputStatus.isAvailable, let device = inputs.device else {
                 errorMessage = refreshedInputStatus.message ?? textProvider(.audioInputNoDevice)
                 return
             }
@@ -113,15 +137,17 @@ final class AudioRecorder: ObservableObject {
                 withIntermediateDirectories: true
             )
 
-            let fileURL = Self.makeRecordingURL(in: recordingsDirectory)
             removeInputTapIfNeeded()
             engine.stop()
             engine = AVAudioEngine()
             let inputNode = engine.inputNode
-            let format = inputNode.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else {
-                errorMessage = textProvider(.audioInputNoDevice)
-                return
+            let channel = inputs.selection?.channel
+            let format: AVAudioFormat
+            do {
+                format = try device.configure(inputNode, channel: channel)
+            } catch {
+                inputFailed = true
+                throw error
             }
 
             let monoFormat = AVAudioFormat(
@@ -140,6 +166,7 @@ final class AudioRecorder: ObservableObject {
                 AVLinearPCMIsBigEndianKey: false
             ]
 
+            let fileURL = Self.makeRecordingURL(in: recordingsDirectory)
             let audioFile = try AVAudioFile(forWriting: fileURL, settings: monoSettings)
             let startDate = Date()
 
@@ -154,21 +181,31 @@ final class AudioRecorder: ObservableObject {
             inputNode.installTap(
                 onBus: 0,
                 bufferSize: 4096,
-                format: format,
-                block: makeAudioRecorderTap(audioFile: audioFile, monoFormat: monoFormat, recorder: self)
+                format: nil,
+                block: makeAudioRecorderTap(
+                    audioFile: audioFile, monoFormat: monoFormat, channel: channel, recorder: self
+                )
             )
             didInstallInputTap = true
 
             engine.prepare()
-            try engine.start()
+            do {
+                try engine.start()
+                guard inputNode.auAudioUnit.deviceID == device.deviceID else {
+                    throw NSError(domain: NSOSStatusErrorDomain, code: Int(kAudioHardwareBadDeviceError))
+                }
+            } catch {
+                inputFailed = true
+                throw error
+            }
             isRecording = true
             startElapsedTimer(from: startDate)
         } catch {
+            let failedURL = currentFileURL
             resetCaptureState()
-            errorMessage = String(
-                format: textProvider(.couldNotStartRecording),
-                error.localizedDescription
-            )
+            if let failedURL { try? fileManager.removeItem(at: failedURL) }
+            let reason = inputDeviceStatus.message ?? error.localizedDescription
+            errorMessage = String(format: textProvider(.couldNotStartRecording), reason)
         }
     }
 
@@ -263,15 +300,6 @@ final class AudioRecorder: ObservableObject {
         }
     }
 
-    private func startInputDeviceMonitor() {
-        inputDeviceMonitorTimer?.invalidate()
-        inputDeviceMonitorTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshInputDeviceStatus()
-            }
-        }
-    }
-
     private func fileSize(at url: URL) -> Int64? {
         guard
             let size = try? fileManager.attributesOfItem(atPath: url.path)[.size] as? NSNumber
@@ -294,6 +322,7 @@ final class AudioRecorder: ObservableObject {
         frequencyBands = Array(repeating: 0.08, count: 40)
         smoothedFrequencyBands = Array(repeating: 0.08, count: 40)
         isRecording = false
+        inputs = inputStore.state
 
         if !keepError {
             errorMessage = nil
@@ -304,88 +333,6 @@ final class AudioRecorder: ObservableObject {
         guard didInstallInputTap else { return }
         engine.inputNode.removeTap(onBus: 0)
         didInstallInputTap = false
-    }
-
-    private static func currentInputDeviceStatus(
-        textProvider: (AppTextKey) -> String
-    ) -> InputDeviceStatus {
-        if let coreAudioDevice = currentCoreAudioInputDevice(),
-           coreAudioDevice.hasInputStreams {
-            return InputDeviceStatus(
-                availability: .available,
-                deviceName: AVCaptureDevice.default(for: .audio)?.localizedName ?? coreAudioDevice.fallbackName,
-                message: nil
-            )
-        }
-
-        if let captureDevice = AVCaptureDevice.default(for: .audio) {
-            return InputDeviceStatus(
-                availability: .available,
-                deviceName: captureDevice.localizedName,
-                message: nil
-            )
-        }
-
-        return InputDeviceStatus(
-            availability: .unavailable,
-            deviceName: nil,
-            message: textProvider(.audioInputNoDevice)
-        )
-    }
-
-    private struct CoreAudioInputDevice {
-        var id: AudioDeviceID
-        var fallbackName: String
-        var hasInputStreams: Bool
-    }
-
-    private static func currentCoreAudioInputDevice() -> CoreAudioInputDevice? {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioHardwarePropertyDefaultInputDevice,
-            mScope: kAudioObjectPropertyScopeGlobal,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var deviceID = AudioDeviceID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        let status = AudioObjectGetPropertyData(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            0,
-            nil,
-            &size,
-            &deviceID
-        )
-
-        guard status == noErr,
-              deviceID != kAudioObjectUnknown
-        else {
-            return nil
-        }
-
-        return CoreAudioInputDevice(
-            id: deviceID,
-            fallbackName: "Microphone",
-            hasInputStreams: coreAudioDeviceHasInputStreams(deviceID)
-        )
-    }
-
-    private static func coreAudioDeviceHasInputStreams(_ deviceID: AudioDeviceID) -> Bool {
-        var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyStreams,
-            mScope: kAudioDevicePropertyScopeInput,
-            mElement: kAudioObjectPropertyElementMain
-        )
-        var size: UInt32 = 0
-        let status = AudioObjectGetPropertyDataSize(
-            deviceID,
-            &address,
-            0,
-            nil,
-            &size
-        )
-
-        guard status == noErr else { return false }
-        return size >= UInt32(MemoryLayout<AudioStreamID>.size)
     }
 
     private static func defaultRecordingsDirectory(fileManager: FileManager) -> URL {
@@ -403,7 +350,7 @@ final class AudioRecorder: ObservableObject {
         let timestamp = ISO8601DateFormatter()
             .string(from: Date())
             .replacingOccurrences(of: ":", with: "-")
-        return directory.appendingPathComponent("recording-\(timestamp).caf")
+        return directory.appendingPathComponent("recording-\(timestamp)-\(UUID().uuidString).caf")
     }
 
     private static func suggestedTitle(
@@ -418,23 +365,25 @@ final class AudioRecorder: ObservableObject {
 private func makeAudioRecorderTap(
     audioFile: AVAudioFile,
     monoFormat: AVAudioFormat,
+    channel: Int?,
     recorder: AudioRecorder
 ) -> AVAudioNodeTapBlock {
     { [weak recorder, audioFile, monoFormat] buffer, _ in
-        if let monoBuffer = downmixToMono(buffer: buffer, targetFormat: monoFormat) {
-            do {
-                try audioFile.write(from: monoBuffer)
-            } catch {
-                let message = error.localizedDescription
-                Task { @MainActor [weak recorder] in
-                    recorder?.stopAfterWriteFailure(message: message)
-                }
-                return
+        guard let monoBuffer = downmixToMono(buffer: buffer, targetFormat: monoFormat, channel: channel) else {
+            return
+        }
+        do {
+            try audioFile.write(from: monoBuffer)
+        } catch {
+            let message = error.localizedDescription
+            Task { @MainActor [weak recorder] in
+                recorder?.stopAfterWriteFailure(message: message)
             }
+            return
         }
 
-        let level = inputLevel(for: buffer)
-        let bands = frequencyBands(for: buffer)
+        let level = inputLevel(for: monoBuffer)
+        let bands = frequencyBands(for: monoBuffer)
         Task { @MainActor [weak recorder] in
             recorder?.updateInputLevel(level)
             recorder?.updateSpectrumBands(bands)
@@ -442,24 +391,32 @@ private func makeAudioRecorderTap(
     }
 }
 
-private func downmixToMono(buffer: AVAudioPCMBuffer, targetFormat: AVAudioFormat) -> AVAudioPCMBuffer? {
-    guard let floatChannelData = buffer.floatChannelData else { return nil }
+func downmixToMono(
+    buffer: AVAudioPCMBuffer, targetFormat: AVAudioFormat, channel: Int?
+) -> AVAudioPCMBuffer? {
+    guard !buffer.format.isInterleaved, let floatChannelData = buffer.floatChannelData else { return nil }
     let frameCount = Int(buffer.frameLength)
     let channelCount = Int(buffer.format.channelCount)
-    guard frameCount > 0 else { return nil }
+    guard frameCount > 0, channelCount > 0 else { return nil }
+    if let channel, !(1...channelCount).contains(channel) { return nil }
 
     if channelCount == 1 {
         return buffer
     }
 
-    guard let monoBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: AVAudioFrameCount(frameCount)) else {
+    guard let monoBuffer = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: buffer.frameLength) else {
         return nil
     }
     monoBuffer.frameLength = AVAudioFrameCount(frameCount)
 
     guard let monoChannelData = monoBuffer.floatChannelData?[0] else { return nil }
 
-    let scale = 1.0 / Float(max(1, channelCount))
+    if let channel {
+        monoChannelData.update(from: floatChannelData[channel - 1], count: frameCount)
+        return monoBuffer
+    }
+
+    let scale = 1.0 / Float(channelCount)
     for frame in 0..<frameCount {
         var sum: Float = 0
         for channel in 0..<channelCount {

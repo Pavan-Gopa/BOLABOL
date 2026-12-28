@@ -8,6 +8,45 @@ struct AudioInputDeviceStatusPill: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            if audioRecorder.isRecording {
+                inputLabel
+            } else {
+                Menu {
+                    inputOptions
+                } label: {
+                    inputLabel
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize(horizontal: compact, vertical: true)
+                .accessibilityLabel(generalSettingsStore.text(.chooseAudioInput))
+                .accessibilityValue(title)
+                .help("\(generalSettingsStore.text(.chooseAudioInput)) — \(title)")
+            }
+
+            if !compact && !audioRecorder.isRecording {
+                Button {
+                    audioRecorder.refreshInputDeviceStatus()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(generalSettingsStore.text(.refreshAudioInput))
+                .help(generalSettingsStore.text(.refreshAudioInput))
+            }
+        }
+        .bolabolFont(.caption, weight: .medium)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, compact ? 8 : 10)
+        .padding(.vertical, compact ? 5 : 7)
+        .background(.thinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(tint.opacity(0.22), lineWidth: 0.75))
+    }
+
+    private var inputLabel: some View {
+        HStack(spacing: compact ? 5 : 8) {
             Image(systemName: iconName)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(tint)
@@ -20,7 +59,7 @@ struct AudioInputDeviceStatusPill: View {
                     Text(subtitle)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                        .lineLimit(1)
                 }
             }
 
@@ -30,25 +69,69 @@ struct AudioInputDeviceStatusPill: View {
                 tint: tint
             )
 
-            if !compact {
-                Button {
-                    audioRecorder.refreshInputDeviceStatus()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help(generalSettingsStore.text(.refreshAudioInput))
+            if !audioRecorder.isRecording {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
         }
-        .bolabolFont(.caption, weight: .medium)
-        .foregroundStyle(.primary)
-        .padding(.horizontal, compact ? 8 : 10)
-        .padding(.vertical, compact ? 5 : 7)
-        .background(.thinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(tint.opacity(0.22), lineWidth: 0.75))
-        .help(helpText)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var inputOptions: some View {
+        let inputs = audioRecorder.inputs
+        let system = generalSettingsStore.text(.audioInputSystemDefault)
+        let defaultLabel = inputs.inventory.systemDefault.map { "\(system) · \($0.name)" } ?? system
+        option(defaultLabel, selected: inputs.selection == nil) {
+            audioRecorder.selectInput(nil)
+        }
+        Divider()
+        if !inputs.isAvailable, inputs.selection != nil {
+            Label(title, systemImage: "exclamationmark.triangle")
+        }
+        ForEach(inputs.inventory.devices) { device in
+            option(device.name, selected: inputs.selection?.uid == device.id) {
+                audioRecorder.selectInput(device)
+            }
+        }
+        if let device = inputs.device, device.channelCount > 1 {
+            Divider()
+            let mix = generalSettingsStore.text(.audioInputMix)
+            let channel = inputs.selection?.channel
+            let count = generalSettingsStore.formattedText(.channelsCount, device.channelCount)
+            Menu(channel.map(channelTitle) ?? count) {
+                option(mix, selected: channel == nil) {
+                    audioRecorder.selectInput(inputs.selection == nil ? nil : device)
+                }
+                Divider()
+                ForEach(1...device.channelCount, id: \.self) { index in
+                    option(channelTitle(index), selected: channel == index) {
+                        audioRecorder.selectInput(device, channel: index)
+                    }
+                }
+            }
+        }
+        if compact {
+            Divider()
+            Button(generalSettingsStore.text(.refreshAudioInput)) {
+                audioRecorder.refreshInputDeviceStatus()
+            }
+        }
+    }
+
+    private func channelTitle(_ channel: Int) -> String {
+        String(format: generalSettingsStore.text(.audioInputChannel), channel)
+    }
+
+    private func option(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if selected {
+                Label(name, systemImage: "checkmark")
+            } else {
+                Text(name)
+            }
+        }
     }
 
     private var status: AudioRecorder.InputDeviceStatus {
@@ -56,52 +139,31 @@ struct AudioInputDeviceStatusPill: View {
     }
 
     private var title: String {
-        switch status.availability {
-        case .available:
-            return String(
-                format: generalSettingsStore.text(.audioInputReady),
-                status.deviceName ?? "Microphone"
-            )
-        case .unavailable:
-            return generalSettingsStore.text(.audioInputNoDevice)
-        case .unknown:
-            return generalSettingsStore.text(.audioInputChecking)
-        }
+        if let message = status.message { return message }
+        return generalSettingsStore.formattedText(.audioInputReady, status.deviceName ?? "")
     }
 
     private var subtitle: String {
         if audioRecorder.isRecording {
+            guard status.isAvailable else { return generalSettingsStore.text(.stopRecording) }
             return audioRecorder.inputLevel > 0.025
                 ? generalSettingsStore.text(.audioSignalActive)
                 : generalSettingsStore.text(.audioListening)
         }
-        return generalSettingsStore.text(.refreshAudioInput)
+        let choose = generalSettingsStore.text(.chooseAudioInput)
+        if audioRecorder.inputs.selection == nil {
+            return "\(generalSettingsStore.text(.audioInputSystemDefault)) · \(choose)"
+        }
+        return choose
     }
 
     private var iconName: String {
-        switch status.availability {
-        case .available:
-            return "mic.fill"
-        case .unavailable:
-            return "mic.slash.fill"
-        case .unknown:
-            return "mic"
-        }
+        status.isAvailable ? "mic.fill" : "mic.slash.fill"
     }
 
     private var tint: Color {
-        switch status.availability {
-        case .available:
-            return audioRecorder.isRecording ? .red : .green
-        case .unavailable:
-            return compact ? .red : .orange
-        case .unknown:
-            return .secondary
-        }
-    }
-
-    private var helpText: String {
-        status.message ?? title
+        guard status.isAvailable else { return compact ? .red : .orange }
+        return audioRecorder.isRecording ? .red : .green
     }
 }
 

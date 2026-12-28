@@ -43,6 +43,16 @@
 
 ---
 
+## Audio input
+
+Click the microphone below **Record** or beside the record button in a note or translation window. Choose **System default** to follow macOS, or select a device to use only in Bolabol. The selection is saved for notes, hotkey dictation and translation. Matching device names are numbered.
+
+For a stereo or multichannel device, open the microphone menu again and use the channel submenu. Choose one numbered channel to isolate a microphone, or **Mix all channels** for the original mono mix. Choosing a numbered channel pins the device. The meter follows the recorded signal.
+
+Choose the input before recording. If a pinned device or channel is unavailable, reconnect it or choose another input. Bolabol will not silently substitute the system microphone. If an input disconnects during recording, press **Stop** to keep the captured portion.
+
+---
+
 ## Screenshots
 
 ### Main Interface

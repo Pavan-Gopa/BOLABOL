@@ -302,24 +302,40 @@ codesign_release() {
 embed_swift_runtime() {
   mkdir -p "$APP_FRAMEWORKS"
 
-  local swift_library
-  swift_library="$(xcrun swift-stdlib-tool --print 2>/dev/null | grep 'libswiftCompatibilitySpan.dylib' | head -n 1 || true)"
-  if [[ -n "$swift_library" && -f "$swift_library" ]]; then
+  local swift_library swift_path bin xcode_swift62_rpath
+  local span_ref="@executable_path/../Frameworks/libswiftCompatibilitySpan.dylib"
+  swift_path="$(dirname "$(xcrun --find swift-stdlib-tool)")/../lib/swift-6.2/macosx"
+
+  # A plain --print without a source and scan targets returns no libraries.
+  if otool -L "$APP_BINARY" "$WORKER_BINARY" | grep -F 'libswiftCompatibilitySpan.dylib' >/dev/null; then
+    swift_library="$(xcrun swift-stdlib-tool --print --source-libraries "$swift_path" \
+      --scan-executable "$APP_BINARY" --scan-executable "$WORKER_BINARY" \
+      | awk '/\/libswiftCompatibilitySpan[.]dylib$/ { print; exit }')"
+    if [[ ! -f "$swift_library" ]]; then
+      echo "Error: Swift compatibility runtime is required but missing from $swift_path" >&2
+      exit 1
+    fi
     echo "=== Embedding Swift 6.2 compatibility runtime: $(basename "$swift_library") ==="
     cp "$swift_library" "$APP_FRAMEWORKS/"
-    install_name_tool -id "@executable_path/../Frameworks/libswiftCompatibilitySpan.dylib" "$APP_FRAMEWORKS/libswiftCompatibilitySpan.dylib" 2>/dev/null || true
+    lipo -verify_arch arm64 "$APP_FRAMEWORKS/libswiftCompatibilitySpan.dylib"
   fi
 
-  local xcode_developer_dir
-  xcode_developer_dir="$(xcode-select -p 2>/dev/null || true)"
-  local xcode_swift62_rpath="$xcode_developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-6.2/macosx"
-
   for bin in "$APP_BINARY" "$WORKER_BINARY"; do
-    if [[ -f "$bin" ]]; then
-      install_name_tool -add_rpath "@executable_path/../Frameworks" "$bin" 2>/dev/null || true
-      if [[ -n "$xcode_developer_dir" ]]; then
-        install_name_tool -delete_rpath "$xcode_swift62_rpath" "$bin" 2>/dev/null || true
-      fi
+    # Xcode may add both the default and the separately mounted Metal toolchain.
+    while IFS= read -r xcode_swift62_rpath; do
+      install_name_tool -delete_rpath "$xcode_swift62_rpath" "$bin"
+    done < <(otool -l "$bin" | awk '
+      $2 == "LC_RPATH" { rpath=1; next }
+      rpath && $1 == "path" {
+        rpath=0
+        if ($0 ~ /[.]xctoolchain\//) {
+          sub(/^ *path /, "")
+          sub(/ \(offset [0-9]+\)$/, "")
+          print
+        }
+      }')
+    if otool -L "$bin" | grep -F '@rpath/libswiftCompatibilitySpan.dylib' >/dev/null; then
+      install_name_tool -change "@rpath/libswiftCompatibilitySpan.dylib" "$span_ref" "$bin"
     fi
   done
 
@@ -385,6 +401,20 @@ if [[ -f "$MLX_METALLIB_DESTINATION" ]]; then
   codesign_release "$MLX_METALLIB_DESTINATION"
 fi
 codesign_release "$APP_BUNDLE" "$ENTITLEMENTS_FILE"
+
+# The updater copies the app out of the disk image. Keep an offline ticket
+# with the app itself before sealing and notarizing the final DMG.
+if [[ "$RELEASE_BUILD" == "1" && "$SHOULD_NOTARIZE" == "1" ]]; then
+  echo "=== Notarizing the signed app before packaging ==="
+  codesign --verify --deep --strict "$APP_BUNDLE"
+  NOTARY_ZIP="$(mktemp -d "$RELEASE_DIR/notary.XXXXXX")/Bolabol.zip"
+  ditto -c -k --keepParent "$APP_BUNDLE" "$NOTARY_ZIP"
+  xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "${NOTARY_KEYCHAIN_PROFILE:-Bolabol-Notary}" --wait
+  xcrun stapler staple "$APP_BUNDLE"
+  xcrun stapler validate "$APP_BUNDLE"
+  rm -f "$NOTARY_ZIP"
+  rmdir "$(dirname "$NOTARY_ZIP")"
+fi
 
 echo "=== Creating DMG package ==="
 DMG_TEMP_DIR="$RELEASE_DIR/dmg_temp"

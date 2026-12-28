@@ -171,6 +171,20 @@ if ! otool -L "$MAIN_BIN" 2>/dev/null | grep -q "Sparkle.framework"; then
   exit 1
 fi
 
+for bin in "$MAIN_BIN" "$WORKER_BIN"; do
+  if otool -l "$bin" | grep -E ' (path|name) .*[.]xctoolchain/' >/dev/null; then
+    echo "Error: toolchain path in $(basename "$bin")" >&2
+    exit 1
+  fi
+  if otool -L "$bin" | grep -F 'libswiftCompatibilitySpan.dylib' >/dev/null; then
+    if [[ ! -f "$APP_PATH/Contents/Frameworks/libswiftCompatibilitySpan.dylib" ]] ||
+       ! otool -L "$bin" | grep -F '@executable_path/../Frameworks/libswiftCompatibilitySpan.dylib' >/dev/null; then
+      echo "Error: missing or unbound Swift compatibility runtime for $(basename "$bin")" >&2
+      exit 1
+    fi
+  fi
+done
+
 echo "=== Validating Code Signatures and Nested Components ==="
 /usr/bin/codesign --verify --deep --strict --verbose=1 "$APP_PATH"
 

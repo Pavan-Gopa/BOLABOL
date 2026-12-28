@@ -40,7 +40,10 @@ Outputs:
 - `dist/appcast.xml` — generated signed appcast
 - `dist/handoff/` — DMG, installer helper, and `SHA256SUMS.txt`
 
-The build embeds Sparkle 2.9.4, signs nested Sparkle code inside-out, and uses
+The build embeds the Swift compatibility library and removes local toolchain
+paths from both executables. It signs Sparkle 2.9.4 inside-out, notarizes the
+app in a temporary ZIP, staples the app, and notarizes and staples the final
+DMG. The update uses
 the immutable update URL prefix:
 
 ```text
@@ -63,8 +66,9 @@ bash ./script/check_updater_release.sh \
 The checker validates bundle identity/version, Sparkle feed configuration,
 nested signatures, app and DMG Gatekeeper status, the stapled DMG ticket, XML
 well-formedness, EdDSA signatures, exact DMG length, and the immutable enclosure
-URL. It intentionally does not require a separate stapled ticket on the app
-mounted from the DMG.
+URL. For new releases, also run `syspolicy_check distribution`
+on the app mounted from the DMG to check its offline ticket. The checker
+still accepts older signed DMGs without a separate app ticket.
 
 ## Apple notarization credentials
 

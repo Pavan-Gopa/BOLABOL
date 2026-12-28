@@ -214,9 +214,7 @@ private struct PolishingModelRow: View {
         switch state.status {
         case .notDownloaded:
             Button {
-                Task {
-                    await polishingEngineStore.prepare(model)
-                }
+                polishingEngineStore.startPreparing(model)
             } label: {
                 Label(generalSettingsStore.text(.download), systemImage: "arrow.down.circle")
             }
@@ -226,16 +224,30 @@ private struct PolishingModelRow: View {
         case .downloading:
             VStack(alignment: .trailing, spacing: 6) {
                 if polishingEngineStore.isPreparing(model) {
-                    ProgressView(value: state.progressFraction)
-                        .frame(width: 120)
-                    Text(downloadText(for: state.progressFraction))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    let byteProgress = polishingEngineStore.downloadingByteProgress[model.id]
+                    let fraction = byteProgress.map {
+                        $0.total > 0 ? Double($0.downloaded) / Double($0.total) : 0
+                    } ?? state.progressFraction
+                    ProgressView(value: fraction)
+                        .frame(width: 130)
+                    Text(
+                        byteProgress.map {
+                            DownloadByteProgressFormatter.format(
+                                downloadedBytes: $0.downloaded,
+                                totalBytes: $0.total
+                            )
+                        } ?? downloadText(for: state.progressFraction)
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    Button(generalSettingsStore.text(.cancel)) {
+                        polishingEngineStore.cancelPreparing(model)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 } else {
                     Button {
-                        Task {
-                            await polishingEngineStore.prepare(model)
-                        }
+                        polishingEngineStore.startPreparing(model)
                     } label: {
                         Label(generalSettingsStore.text(.retry), systemImage: "arrow.clockwise")
                     }
@@ -272,9 +284,7 @@ private struct PolishingModelRow: View {
         case .failed:
             VStack(alignment: .trailing, spacing: 6) {
                 Button {
-                    Task {
-                        await polishingEngineStore.prepare(model)
-                    }
+                    polishingEngineStore.startPreparing(model)
                 } label: {
                     Label(generalSettingsStore.text(.retry), systemImage: "arrow.clockwise")
                 }

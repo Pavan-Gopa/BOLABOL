@@ -150,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        ActiveDownloadProcessRegistry.shared.terminateAll()
         if let monitor = localEscMonitor {
             NSEvent.removeMonitor(monitor)
             localEscMonitor = nil
@@ -506,7 +507,7 @@ extension AppDelegate {
         }
     }
 
-    private func openSettingsWindow() {
+    func openSettingsWindow() {
         if triggerSettingsMenuItem() {
             return
         }

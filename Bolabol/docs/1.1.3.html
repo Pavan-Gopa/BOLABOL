@@ -1,0 +1,15 @@
+<p><strong>Main window Local.AI picker and safer, cleaner local model downloads.</strong></p>
+<ul>
+<li><strong>Main window toolbar</strong>: The middle polishing picker now always offers <strong>Local.AI</strong> (no longer truncated to &ldquo;Local MLX M&hellip;&rdquo;) and the right picker lets you switch between your downloaded local polishing models directly from the main window.</li>
+<li><strong>Clean download lifecycle</strong>: Quitting or updating Bolabol now cleanly terminates active model downloads so no orphaned <code>curl</code> process can race a new download or corrupt files.</li>
+<li><strong>File locking &amp; SHA-256 verification</strong>: Concurrent downloads to the same file are blocked via file locks, and downloaded LFS weights are verified against Hugging Face SHA-256 checksums before activation.</li>
+<li><strong>GB progress &amp; Cancel button</strong>: Model download rows now show downloaded/total GB (e.g. <code>2.4 / 5.1 GB &middot; 47%</code>), a <strong>Cancel</strong> button, and throttled progress writes to lower CPU usage during large downloads.</li>
+</ul>
+<hr>
+<p><strong>Выбор Local.AI прямо в главном окне и надёжная загрузка локальных моделей.</strong></p>
+<ul>
+<li><strong>Верхняя панель главного окна</strong>: в среднем списке полишинга теперь всегда есть <strong>Local.AI</strong> (без обрезания до &laquo;Local MLX M&hellip;&raquo;), а правый список показывает и позволяет переключать скачанные локальные модели полишинга прямо из главного окна.</li>
+<li><strong>Чистое завершение загрузок</strong>: при выходе или обновлении Bolabol активные процессы загрузки теперь корректно завершаются — фоновый <code>curl</code> больше не мешает новой загрузке и не портит файл.</li>
+<li><strong>Блокировка файла и проверка SHA-256</strong>: одновременная запись в один и тот же <code>.download</code>-файл заблокирована, а скачанные LFS-веса проверяются по SHA-256 с Hugging Face перед активацией.</li>
+<li><strong>Прогресс в ГБ и кнопка Cancel</strong>: в карточке загрузки отображается прогресс вида <code>2.4 / 5.1 GB &middot; 47%</code>, добавлена кнопка <strong>Cancel</strong>, а запись прогресса в настройки ограничена для снижения нагрузки на CPU.</li>
+</ul>

@@ -29,6 +29,8 @@ final class PolishingEngineStore: ObservableObject {
     private let credentialStore: any APIProviderCredentialStoring
     private var mlxEngines: [String: MLXSwiftPolishingEngine] = [:]
     private var cloudEngines: [String: CloudTextPolishingEngine] = [:]
+    private var preparationTasks: [String: Task<Void, Never>] = [:]
+    private var lastPersistedDownloadFractions: [String: Double] = [:]
 
     @Published private(set) var settings: PolishingModelSettings {
         didSet {
@@ -43,6 +45,7 @@ final class PolishingEngineStore: ObservableObject {
     }
     @Published private(set) var preparationSnapshot: ModelPreparationSnapshot
     @Published private(set) var preparingModelIDs: Set<String> = []
+    @Published private(set) var downloadingByteProgress: [String: (downloaded: Int64, total: Int64)] = [:]
     @Published private(set) var isScanning: Bool = false
     @Published private(set) var lastScanResultCount: Int?
     @Published private(set) var lastScanSkippedUnsupportedCount: Int?
@@ -558,11 +561,53 @@ final class PolishingEngineStore: ObservableObject {
         refreshPreparationSnapshot()
     }
 
+    func startPreparing(_ model: PolishingModelDescriptor) {
+        guard model.backend == .mlxSwiftLLM else { return }
+        guard preparingModelIDs.isEmpty else { return }
+
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.prepare(model)
+        }
+        preparationTasks[model.id] = task
+    }
+
+    func cancelPreparing(_ model: PolishingModelDescriptor) {
+        preparationTasks[model.id]?.cancel()
+        preparationTasks.removeValue(forKey: model.id)
+        ActiveDownloadProcessRegistry.shared.terminate(tag: model.id)
+
+        let wasDownloaded = settings.installationState(for: model.id).status == .downloaded
+        if !wasDownloaded {
+            let snapshotDir = directCacheDirectory(for: model)
+                .appendingPathComponent("snapshots", isDirectory: true)
+                .appendingPathComponent(model.revision, isDirectory: true)
+            if let contents = try? fileManager.contentsOfDirectory(
+                at: snapshotDir,
+                includingPropertiesForKeys: nil
+            ) {
+                for url in contents {
+                    let name = url.lastPathComponent
+                    if name.hasSuffix(".download") || name.hasSuffix(".lock") {
+                        try? fileManager.removeItem(at: url)
+                    }
+                }
+            }
+            settings.remove(modelID: model.id)
+        }
+
+        downloadingByteProgress.removeValue(forKey: model.id)
+        lastPersistedDownloadFractions.removeValue(forKey: model.id)
+        preparingModelIDs.remove(model.id)
+        refreshPreparationSnapshot()
+    }
+
     func prepare(_ model: PolishingModelDescriptor) async {
         guard model.backend == .mlxSwiftLLM else { return }
         guard preparingModelIDs.isEmpty else { return }
 
         preparingModelIDs.insert(model.id)
+        lastPersistedDownloadFractions.removeValue(forKey: model.id)
         settings.markDownloading(modelID: model.id, progressFraction: nil)
         selectedEngineID = Self.mlxSwiftEngineID
         preparationSnapshot = .downloading(
@@ -573,26 +618,53 @@ final class PolishingEngineStore: ObservableObject {
 
         defer {
             preparingModelIDs.remove(model.id)
+            preparationTasks.removeValue(forKey: model.id)
+            downloadingByteProgress.removeValue(forKey: model.id)
+            lastPersistedDownloadFractions.removeValue(forKey: model.id)
         }
 
         do {
             let snapshotURL = try await downloadSnapshot(for: model) { [weak self] progress in
+                guard let self else { return }
                 let fraction: Double?
                 if progress.totalUnitCount > 0 {
                     fraction = progress.fractionCompleted
+                    self.downloadingByteProgress[model.id] = (
+                        downloaded: progress.completedUnitCount,
+                        total: progress.totalUnitCount
+                    )
                 } else {
                     fraction = nil
                 }
 
-                self?.settings.markDownloading(
-                    modelID: model.id,
-                    progressFraction: fraction
-                )
-                self?.preparationSnapshot = .downloading(
+                let shouldPersist: Bool
+                if let fraction {
+                    let previous = self.lastPersistedDownloadFractions[model.id]
+                    shouldPersist = previous == nil
+                        || abs(fraction - (previous ?? -1)) >= 0.01
+                        || fraction >= 1.0
+                    if shouldPersist {
+                        self.lastPersistedDownloadFractions[model.id] = fraction
+                    }
+                } else {
+                    shouldPersist = self.lastPersistedDownloadFractions[model.id] == nil
+                }
+
+                if shouldPersist {
+                    self.settings.markDownloading(
+                        modelID: model.id,
+                        progressFraction: fraction
+                    )
+                }
+                self.preparationSnapshot = .downloading(
                     progressFraction: fraction,
-                    modelDirectory: self?.modelsDirectory,
+                    modelDirectory: self.modelsDirectory,
                     message: "Downloading \(model.displayName)."
                 )
+            }
+
+            if Task.isCancelled {
+                throw CancellationError()
             }
 
             settings.markDownloaded(
@@ -607,15 +679,25 @@ final class PolishingEngineStore: ObservableObject {
                     model.displayName
                 )
             )
+        } catch is CancellationError {
+            if settings.installationState(for: model.id).status != .downloaded {
+                settings.remove(modelID: model.id)
+            }
         } catch {
-            settings.markFailed(
-                modelID: model.id,
-                errorMessage: error.localizedDescription
-            )
-            preparationSnapshot = .failed(
-                message: error.localizedDescription,
-                modelDirectory: modelsDirectory
-            )
+            if Task.isCancelled {
+                if settings.installationState(for: model.id).status != .downloaded {
+                    settings.remove(modelID: model.id)
+                }
+            } else {
+                settings.markFailed(
+                    modelID: model.id,
+                    errorMessage: error.localizedDescription
+                )
+                preparationSnapshot = .failed(
+                    message: error.localizedDescription,
+                    modelDirectory: modelsDirectory
+                )
+            }
         }
 
         refreshPreparationSnapshot()
@@ -749,7 +831,8 @@ final class PolishingEngineStore: ObservableObject {
                 throw PolishingModelDownloadError.invalidRemotePath(entry.path)
             }
             let destination = snapshotURL.appendingPathComponent(entry.path)
-            let expectedBytes = entry.size
+            let expectedBytes = entry.size ?? entry.lfs?.size
+            let expectedSHA256 = entry.lfs?.oid
             if isCompleteDownloadedFile(at: destination, expectedBytes: expectedBytes) {
                 completedBytes += max(expectedBytes ?? 1, 1)
                 progress.completedUnitCount = min(completedBytes, progress.totalUnitCount)
@@ -768,9 +851,11 @@ final class PolishingEngineStore: ObservableObject {
                 path: entry.path
             )
             try await downloadDirectFile(
+                modelID: model.id,
                 from: sourceURL,
                 to: destination,
                 expectedBytes: expectedBytes,
+                expectedSHA256: expectedSHA256,
                 completedBytesBeforeFile: completedBytes,
                 progress: progress,
                 progressHandler: progressHandler
@@ -845,28 +930,24 @@ final class PolishingEngineStore: ObservableObject {
     }
 
     private func downloadDirectFile(
+        modelID: String,
         from sourceURL: URL,
         to destination: URL,
         expectedBytes: Int64?,
+        expectedSHA256: String?,
         completedBytesBeforeFile: Int64,
         progress: Progress,
         progressHandler: @MainActor @Sendable @escaping (Progress) -> Void
     ) async throws {
         let partialDestination = destination.appendingPathExtension("download")
-        if let expectedBytes, let actualBytes = fileSize(at: partialDestination), actualBytes > expectedBytes {
-            try? fileManager.removeItem(at: partialDestination)
-        }
-        if isCompleteDownloadedFile(at: partialDestination, expectedBytes: expectedBytes) {
-            try? fileManager.removeItem(at: destination)
-            try fileManager.moveItem(at: partialDestination, to: destination)
-            return
-        }
 
         try await CurlDownloadTask(
+            modelID: modelID,
             sourceURL: sourceURL,
             partialDestination: partialDestination,
             finalDestination: destination,
             expectedBytes: expectedBytes,
+            expectedSHA256: expectedSHA256,
             completedBytesBeforeFile: completedBytesBeforeFile,
             progress: progress,
             progressHandler: progressHandler
@@ -1171,10 +1252,16 @@ private enum MissingPolishingModelError: LocalizedError {
     }
 }
 
+private struct DirectHuggingFaceLFSInfo: Decodable {
+    let oid: String?
+    let size: Int64?
+}
+
 private struct DirectHuggingFaceTreeEntry: Decodable {
     let path: String
     let type: String
     let size: Int64?
+    let lfs: DirectHuggingFaceLFSInfo?
 }
 
 private final class ProcessTermination: @unchecked Sendable {
@@ -1212,33 +1299,68 @@ private final class ProcessTermination: @unchecked Sendable {
 }
 
 private struct CurlDownloadTask {
+    private let modelID: String
     private let sourceURL: URL
     private let partialDestination: URL
     private let finalDestination: URL
     private let expectedBytes: Int64?
+    private let expectedSHA256: String?
     private let completedBytesBeforeFile: Int64
     private let progress: Progress
     private let progressHandler: @MainActor @Sendable (Progress) -> Void
 
     init(
+        modelID: String,
         sourceURL: URL,
         partialDestination: URL,
         finalDestination: URL,
         expectedBytes: Int64?,
+        expectedSHA256: String?,
         completedBytesBeforeFile: Int64,
         progress: Progress,
         progressHandler: @MainActor @Sendable @escaping (Progress) -> Void
     ) {
+        self.modelID = modelID
         self.sourceURL = sourceURL
         self.partialDestination = partialDestination
         self.finalDestination = finalDestination
         self.expectedBytes = expectedBytes
+        self.expectedSHA256 = expectedSHA256
         self.completedBytesBeforeFile = completedBytesBeforeFile
         self.progress = progress
         self.progressHandler = progressHandler
     }
 
     func run() async throws {
+        let fileLock: DownloadFileLock
+        do {
+            fileLock = try DownloadFileLock.acquire(for: partialDestination)
+        } catch DownloadFileLockError.alreadyLocked {
+            throw PolishingModelDownloadError.alreadyDownloading(finalDestination.lastPathComponent)
+        }
+        defer {
+            fileLock.release()
+        }
+
+        if let expectedBytes, let actualBytes = Self.fileSize(at: partialDestination), actualBytes > expectedBytes {
+            try? FileManager.default.removeItem(at: partialDestination)
+        }
+
+        if let actualBytes = Self.fileSize(at: partialDestination),
+           expectedBytes == nil || actualBytes == expectedBytes {
+            let isValid = try await verifyChecksumIfNeeded(at: partialDestination)
+            if isValid {
+                try? FileManager.default.removeItem(at: finalDestination)
+                try FileManager.default.moveItem(at: partialDestination, to: finalDestination)
+                await reportProgress(force: true)
+                return
+            } else {
+                try? FileManager.default.removeItem(at: partialDestination)
+            }
+        }
+
+        try Task.checkCancellation()
+
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
         process.arguments = [
@@ -1257,6 +1379,11 @@ private struct CurlDownloadTask {
         let termination = ProcessTermination()
         process.terminationHandler = { _ in
             termination.finish()
+        }
+
+        ActiveDownloadProcessRegistry.shared.register(process, tag: modelID)
+        defer {
+            ActiveDownloadProcessRegistry.shared.unregister(process)
         }
 
         try process.run()
@@ -1280,6 +1407,8 @@ private struct CurlDownloadTask {
         }
         await monitor.value
 
+        try Task.checkCancellation()
+
         guard process.terminationStatus == 0 else {
             let actualBytes = Self.fileSize(at: partialDestination) ?? 0
             if let expectedBytes, actualBytes > expectedBytes {
@@ -1301,15 +1430,31 @@ private struct CurlDownloadTask {
             )
         }
 
+        let isValid = try await verifyChecksumIfNeeded(at: partialDestination)
+        guard isValid else {
+            try? FileManager.default.removeItem(at: partialDestination)
+            throw PolishingModelDownloadError.corruptedFile(finalDestination.lastPathComponent)
+        }
+
         try? FileManager.default.removeItem(at: finalDestination)
         try FileManager.default.moveItem(at: partialDestination, to: finalDestination)
         await reportProgress(force: true)
     }
 
+    private func verifyChecksumIfNeeded(at fileURL: URL) async throws -> Bool {
+        guard let expectedSHA256 = expectedSHA256?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !expectedSHA256.isEmpty else {
+            return true
+        }
+        return try await Task.detached(priority: .utility) {
+            try SHA256FileVerifier.verify(fileURL: fileURL, expectedHex: expectedSHA256)
+        }.value
+    }
+
     private func monitorProgress(until process: Process) async {
         while process.isRunning && !Task.isCancelled {
             await reportProgress(force: false)
-            try? await Task.sleep(for: .milliseconds(500))
+            try? await Task.sleep(for: .milliseconds(1000))
         }
     }
 
@@ -1341,8 +1486,10 @@ private enum PolishingModelDownloadError: LocalizedError {
     case invalidRepositoryID(String)
     case invalidDownloadResponse(String)
     case invalidRemotePath(String)
+    case alreadyDownloading(String)
     case curlFailed(String)
     case incompleteFile(String, expected: Int64, actual: Int64)
+    case corruptedFile(String)
     case incompleteSnapshot(String)
 
     var errorDescription: String? {
@@ -1353,10 +1500,14 @@ private enum PolishingModelDownloadError: LocalizedError {
             "Invalid Hugging Face download response for \(path)"
         case .invalidRemotePath(let path):
             "Refusing unsafe Hugging Face model path: \(path)"
+        case .alreadyDownloading(let filename):
+            "Another download is already writing \(filename)."
         case .curlFailed(let message):
             "Hugging Face download failed: \(message)"
         case .incompleteFile(let filename, let expected, let actual):
             "Downloaded \(filename) is incomplete: \(actual) of \(expected) bytes."
+        case .corruptedFile(let filename):
+            "Downloaded \(filename) failed SHA-256 verification and was removed. Please retry."
         case .incompleteSnapshot(let repositoryID):
             "Downloaded snapshot for \(repositoryID) is incomplete."
         }

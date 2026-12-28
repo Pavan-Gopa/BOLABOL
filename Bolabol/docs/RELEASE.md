@@ -1,4 +1,4 @@
-# Bolabol 1.1.2 release checklist
+# Bolabol 1.1.3 release checklist
 
 ## Branch
 
@@ -28,7 +28,7 @@ Required release credentials:
 ## Build, sign, and notarize the DMG
 
 ```bash
-RELEASE_BUILD=1 NOTARIZE=1 APP_VERSION=1.1.2 \
+RELEASE_BUILD=1 NOTARIZE=1 APP_VERSION=1.1.3 \
   NOTARY_KEYCHAIN_PROFILE=Bolabol \
   ./script/build_release_dmg.sh --release --notarize
 ```
@@ -47,7 +47,7 @@ DMG. The update uses
 the immutable update URL prefix:
 
 ```text
-https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.2/
+https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.3/
 ```
 
 ## Generate and validate the signed appcast
@@ -101,12 +101,12 @@ Push the reviewed commit and tag, then create the release with the exact DMG,
 checksum, and release notes:
 
 ```bash
-git push github v1.1.2
+git push github v1.1.3
 
-gh release create v1.1.2 \
+gh release create v1.1.3 \
   dist/BOLABOL.dmg \
   dist/handoff/SHA256SUMS.txt \
-  --title "Bolabol 1.1.2" \
+  --title "Bolabol 1.1.3" \
   --notes-file docs/RELEASE_NOTES.md \
   --repo Pavan-Gopa/BOLABOL --verify-tag \
   --latest
@@ -115,7 +115,7 @@ gh release create v1.1.2 \
 If a draft already exists:
 
 ```bash
-gh release edit v1.1.2 --repo Pavan-Gopa/BOLABOL \
+gh release edit v1.1.3 --repo Pavan-Gopa/BOLABOL \
   --notes-file docs/RELEASE_NOTES.md \
   --draft=false \
   --prerelease=false \

@@ -135,27 +135,27 @@ struct NoteDetailView: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) {
                         transcriptionModelPicker
-                            .frame(minWidth: 140, idealWidth: 210, maxWidth: 240)
+                            .frame(minWidth: 140, idealWidth: 200, maxWidth: 230)
                         
                         polishingProviderPicker(isCloudGemini: isCloudGemini)
-                            .frame(minWidth: 100, idealWidth: 125, maxWidth: 140)
+                            .frame(minWidth: 100, idealWidth: 130, maxWidth: 155)
                         
                         if isPolishingModelPickerAvailable {
                             polishingModelPicker
-                                .frame(minWidth: 110, idealWidth: 150, maxWidth: 180)
+                                .frame(minWidth: 120, idealWidth: 185, maxWidth: 230)
                         }
                     }
 
                     HStack(spacing: 8) {
                         transcriptionModelPicker
-                            .frame(minWidth: 110, idealWidth: 160, maxWidth: 200)
+                            .frame(minWidth: 110, idealWidth: 155, maxWidth: 195)
                         
                         polishingProviderPicker(isCloudGemini: isCloudGemini)
-                            .frame(minWidth: 85, idealWidth: 105, maxWidth: 125)
+                            .frame(minWidth: 85, idealWidth: 110, maxWidth: 135)
                         
                         if isPolishingModelPickerAvailable {
                             polishingModelPicker
-                                .frame(minWidth: 95, idealWidth: 130, maxWidth: 160)
+                                .frame(minWidth: 100, idealWidth: 150, maxWidth: 190)
                         }
                     }
                 }
@@ -237,37 +237,38 @@ struct NoteDetailView: View {
             
             Menu {
                 Button {
-                    polishingSelection.wrappedValue = PolishingEngineStore.disabledEngineID
+                    polishingEngineStore.selectedEngineID = PolishingEngineStore.disabledEngineID
                 } label: {
                     Text(generalSettingsStore.text(.polishingDisabled))
-                    if polishingSelection.wrappedValue == PolishingEngineStore.disabledEngineID {
+                    if polishingEngineStore.selectedEngineID == PolishingEngineStore.disabledEngineID {
                         Image(systemName: "checkmark")
                     }
                 }
                 
                 Divider()
                 
-                ForEach(downloadedPolishingModels) { model in
-                    Button {
-                        polishingSelection.wrappedValue = Self.localPolishingTag(for: model.id)
-                    } label: {
-                        Text(model.displayName)
-                        if polishingSelection.wrappedValue == Self.localPolishingTag(for: model.id) {
-                            Image(systemName: "checkmark")
-                        }
+                Button {
+                    polishingEngineStore.selectedEngineID = PolishingEngineStore.mlxSwiftEngineID
+                    if polishingEngineStore.activeModel == nil, let first = downloadedPolishingModels.first {
+                        polishingEngineStore.activate(first)
+                    }
+                } label: {
+                    Text(HUDProviderListComposer.defaultLocalDisplayName)
+                    if polishingEngineStore.selectedEngineID == PolishingEngineStore.mlxSwiftEngineID {
+                        Image(systemName: "checkmark")
                     }
                 }
                 
-                if !downloadedPolishingModels.isEmpty && !apiPolishingDescriptors.isEmpty {
+                if !apiPolishingDescriptors.isEmpty {
                     Divider()
                 }
                 
                 ForEach(apiPolishingDescriptors) { descriptor in
                     Button {
-                        polishingSelection.wrappedValue = descriptor.id
+                        polishingEngineStore.selectedEngineID = descriptor.id
                     } label: {
                         Text(polishingDescriptorTitle(for: descriptor))
-                        if polishingSelection.wrappedValue == descriptor.id {
+                        if polishingEngineStore.selectedEngineID == descriptor.id {
                             Image(systemName: "checkmark")
                         }
                     }
@@ -302,13 +303,27 @@ struct NoteDetailView: View {
                 .frame(width: 14)
             
             Menu {
-                ForEach(currentProviderModelOptions) { option in
-                    Button {
-                        selectPolishingModel(id: option.id)
-                    } label: {
-                        Text(option.displayName)
-                        if isPolishingModelSelected(id: option.id) {
-                            Image(systemName: "checkmark")
+                if polishingEngineStore.selectedEngineID == PolishingEngineStore.mlxSwiftEngineID
+                    && activeEngineID == nil
+                    && downloadedPolishingModels.isEmpty {
+                    if let downloading = currentlyDownloadingLocalPolishingModel {
+                        Text("\(generalSettingsStore.text(.downloading)): \(downloading.displayName)")
+                    } else {
+                        Text(generalSettingsStore.text(.chooseLocalPolishingModelShort))
+                    }
+                    Divider()
+                    Button(generalSettingsStore.text(.openSettingsLabel)) {
+                        AppDelegate.shared?.openSettingsWindow()
+                    }
+                } else {
+                    ForEach(currentProviderModelOptions) { option in
+                        Button {
+                            selectPolishingModel(id: option.id)
+                        } label: {
+                            Text(option.displayName)
+                            if isPolishingModelSelected(id: option.id) {
+                                Image(systemName: "checkmark")
+                            }
                         }
                     }
                 }
@@ -563,38 +578,6 @@ struct NoteDetailView: View {
                 transcriptionModelStore.activate(model)
             }
         )
-    }
-
-    private var polishingSelection: Binding<String> {
-        Binding(
-            get: {
-                if polishingEngineStore.selectedEngineID == PolishingEngineStore.mlxSwiftEngineID,
-                   let modelID = polishingEngineStore.activeModel?.id {
-                    return Self.localPolishingTag(for: modelID)
-                }
-
-                return polishingEngineStore.selectedEngineID
-            },
-            set: { selection in
-                if selection == PolishingEngineStore.disabledEngineID {
-                    polishingEngineStore.selectedEngineID = selection
-                } else if let modelID = Self.localPolishingModelID(from: selection),
-                          let model = polishingEngineStore.allModels.first(where: { $0.id == modelID }) {
-                    polishingEngineStore.activate(model)
-                } else {
-                    polishingEngineStore.selectedEngineID = selection
-                }
-            }
-        )
-    }
-
-    private static func localPolishingTag(for modelID: String) -> String {
-        "local-polishing:\(modelID)"
-    }
-
-    private static func localPolishingModelID(from tag: String) -> String? {
-        guard tag.hasPrefix("local-polishing:") else { return nil }
-        return String(tag.dropFirst("local-polishing:".count))
     }
 
     private func polishingDescriptorTitle(for descriptor: PolishingEngineDescriptor) -> String {
@@ -884,25 +867,29 @@ struct NoteDetailView: View {
             return true
         }
         if activeEngineID != nil { return true }
-        if polishingEngineStore.selectedEngineID == PolishingEngineStore.mlxSwiftEngineID && !downloadedPolishingModels.isEmpty {
+        if polishingEngineStore.selectedEngineID == PolishingEngineStore.mlxSwiftEngineID {
             return true
         }
         return false
+    }
+
+    private var currentlyDownloadingLocalPolishingModel: PolishingModelDescriptor? {
+        polishingEngineStore.models.first { polishingEngineStore.isPreparing($0) }
     }
 
     private func currentPolishingProviderDisplayName() -> String {
         if transcriptionModelStore.settings.backend == .geminiCloud {
             return "Google"
         }
-        let currentId = polishingSelection.wrappedValue
+        let currentId = polishingEngineStore.selectedEngineID
         if currentId == PolishingEngineStore.disabledEngineID {
             return generalSettingsStore.text(.polishingDisabled)
         }
         if currentId == "local-rule-based-polish" {
             return generalSettingsStore.text(.quickLocalCleanup)
         }
-        if polishingEngineStore.selectedEngineID == PolishingEngineStore.mlxSwiftEngineID {
-            return generalSettingsStore.text(.localMLXModel)
+        if currentId == PolishingEngineStore.mlxSwiftEngineID {
+            return HUDProviderListComposer.defaultLocalDisplayName
         }
         if let descriptor = apiPolishingDescriptors.first(where: { $0.id == currentId }) {
             return descriptor.displayName
@@ -917,9 +904,20 @@ struct NoteDetailView: View {
             let name = modelOptionsProvider.modelDisplayName(id: currentID, engineID: engineID)
             return name.isEmpty ? generalSettingsStore.text(.defaultModelName) : name
         }
-        if polishingEngineStore.selectedEngineID == PolishingEngineStore.mlxSwiftEngineID,
-           let model = polishingEngineStore.activeModel {
-            return model.displayName
+        if polishingEngineStore.selectedEngineID == PolishingEngineStore.mlxSwiftEngineID {
+            if let model = polishingEngineStore.activeModel {
+                return model.displayName
+            }
+            if let downloading = currentlyDownloadingLocalPolishingModel {
+                if let frac = polishingEngineStore.installationState(for: downloading).progressFraction {
+                    return "\(downloading.displayName) (\(Int(frac * 100))%)"
+                }
+                return "\(downloading.displayName)…"
+            }
+            if let first = downloadedPolishingModels.first {
+                return first.displayName
+            }
+            return generalSettingsStore.text(.noLocalModelSelected)
         }
         return generalSettingsStore.text(.polishingModel)
     }

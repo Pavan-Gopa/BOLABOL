@@ -16,7 +16,8 @@ struct AudioInputDeviceStatusPill: View {
                 } label: {
                     inputLabel
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize(horizontal: compact, vertical: true)
                 .accessibilityLabel(generalSettingsStore.text(.chooseAudioInput))

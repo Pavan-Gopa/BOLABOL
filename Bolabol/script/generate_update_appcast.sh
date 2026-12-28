@@ -6,7 +6,7 @@ DIST_DIR="$ROOT_DIR/dist"
 
 DMG_PATH="${1:-$DIST_DIR/BOLABOL.dmg}"
 OUTPUT_APPCAST="${2:-$DIST_DIR/appcast.xml}"
-APP_VERSION="${APP_VERSION:-1.0.9}"
+APP_VERSION="${APP_VERSION:-1.1.0}"
 APP_BUILD="${APP_BUILD:-$(date +%Y%m%d%H%M)}"
 DOWNLOAD_URL_PREFIX="${DOWNLOAD_URL_PREFIX:-https://github.com/Pavan-Gopa/BOLABOL/releases/download/v${APP_VERSION}/}"
 
@@ -102,6 +102,12 @@ stage_cleanup() {
 trap stage_cleanup EXIT
 
 cp "$DMG_PATH" "$STAGE_DIR/$DMG_FILENAME"
+
+# Sparkle embeds this version's HTML fragment in the signed feed.
+NOTES_PATH="$ROOT_DIR/docs/$APP_VERSION.html"
+if [[ -s "$NOTES_PATH" && "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  cp "$NOTES_PATH" "$STAGE_DIR/${DMG_FILENAME%.*}.html"
+fi
 
 echo "=== Running Sparkle generate_appcast ==="
 "$GEN_TOOL" \

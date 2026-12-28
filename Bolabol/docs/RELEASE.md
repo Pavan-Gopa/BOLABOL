@@ -1,4 +1,4 @@
-# Bolabol 1.0.9 release checklist
+# Bolabol 1.1.0 release checklist
 
 ## Branch
 
@@ -28,7 +28,7 @@ Required release credentials:
 ## Build, sign, and notarize the DMG
 
 ```bash
-RELEASE_BUILD=1 NOTARIZE=1 APP_VERSION=1.0.9 \
+RELEASE_BUILD=1 NOTARIZE=1 APP_VERSION=1.1.0 \
   NOTARY_KEYCHAIN_PROFILE=Bolabol \
   ./script/build_release_dmg.sh --release --notarize
 ```
@@ -44,7 +44,7 @@ The build embeds Sparkle 2.9.4, signs nested Sparkle code inside-out, and uses
 the immutable update URL prefix:
 
 ```text
-https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.0.9/
+https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.0/
 ```
 
 ## Generate and validate the signed appcast
@@ -97,22 +97,21 @@ Push the reviewed commit and tag, then create the release with the exact DMG,
 checksum, and release notes:
 
 ```bash
-git push -u origin HEAD
-git push origin v1.0.9
+git push github v1.1.0
 
-gh release create v1.0.9 \
+gh release create v1.1.0 \
   dist/BOLABOL.dmg \
   dist/handoff/SHA256SUMS.txt \
-  --title "Bolabol 1.0.9" \
+  --title "Bolabol 1.1.0" \
   --notes-file docs/RELEASE_NOTES.md \
-  --target main \
+  --repo Pavan-Gopa/BOLABOL --verify-tag \
   --latest
 ```
 
 If a draft already exists:
 
 ```bash
-gh release edit v1.0.9 \
+gh release edit v1.1.0 --repo Pavan-Gopa/BOLABOL \
   --notes-file docs/RELEASE_NOTES.md \
   --draft=false \
   --prerelease=false \
@@ -121,6 +120,12 @@ gh release edit v1.0.9 \
 
 Do **not** run `gh repo edit --visibility public` unless you intend to open the
 repository.
+
+After verifying the published DMG against the local SHA-256, commit the signed
+`Bolabol/appcast.xml` on the release branch and fast-forward GitHub main.
+Check that the public feed matches the signed file byte for byte. Mirror
+the tag and the feed commit to Forgejo. Use explicit remote names here,
+as origin may point to Forgejo.
 
 ## In-app updater contract
 

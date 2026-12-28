@@ -4,32 +4,28 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>Bolabol</title>
         <item>
-            <title>1.1.1</title>
-            <pubDate>Mon, 28 Dec 2026 20:49:24 +0530</pubDate>
-            <sparkle:version>202612282046</sparkle:version>
-            <sparkle:shortVersionString>1.1.1</sparkle:shortVersionString>
+            <title>1.1.2</title>
+            <pubDate>Mon, 28 Dec 2026 21:13:47 +0530</pubDate>
+            <sparkle:version>202612282106</sparkle:version>
+            <sparkle:shortVersionString>1.1.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<p><strong>Offline Hy-MT2 translation now works directly in Raw (R) and after polishing (1/2)</strong>, with a toggle in <strong>Settings → Local Models</strong>, download progress, and a Delete button.</p>
+            <description><![CDATA[<p><strong>Fixed invisible button labels in Dark Mode with Graphite accent color</strong> across Settings and modals.</p>
 <ul>
-<li><strong>HUD language fix</strong>: polishing modes (<strong>1</strong>/<strong>2</strong>) on GigaAM v4 and Multilingual v2 now show <strong>A</strong> or the target language instead of stale ASR labels.</li>
-<li><strong>Gemma 4 E4B &amp; 26B-A4B MoE</strong> added to local MLX polishing (via <code>mlx-swift-lm</code> 3.33.0) with Gemma 4 thought-channel stripping.</li>
-<li><strong>Warm MLX worker</strong>: keeps the local polishing model loaded between dictations and unloads it after 5 minutes idle.</li>
-<li><strong>Clear Delete controls</strong>: readable red Delete buttons and a Trash / Hide choice for scanned local models in <strong>Settings → Polishing</strong>.</li>
+<li>Primary buttons (<strong>Download</strong>, <strong>Add</strong>, <strong>Save</strong>, <strong>Apply</strong>, <strong>Use for Polishing</strong>) now render with crisp high-contrast blue/green backgrounds and white text.</li>
+<li>Destructive buttons (<strong>Delete</strong>, <strong>Clear Glossary</strong>) now render with clear bright-red text, icons, and borders.</li>
 </ul>
 <hr>
-<p><strong>Локальный перевод Hy-MT2 теперь работает прямо в режиме Raw (R) и после полишинга (1/2)</strong>, с переключателем в <strong>Settings → Local Models</strong>, прогресс-баром загрузки и кнопкой удаления.</p>
+<p><strong>Исправлена видимость подписей на кнопках в тёмной теме с графитовым акцентом macOS</strong> во всех настройках и окнах.</p>
 <ul>
-<li><strong>Исправлен виджет HUD</strong>: в режимах полишинга (<strong>1</strong>/<strong>2</strong>) на GigaAM v4 и Multilingual v2 теперь честно отображается <strong>A</strong> или выбранный язык перевода.</li>
-<li><strong>Gemma 4 E4B и 26B-A4B MoE</strong> добавлены в локальный MLX-полишинг с очисткой reasoning-тегов Gemma 4.</li>
-<li><strong>Тёплый MLX-воркер</strong>: держит веса в памяти между диктовками и выгружает их через 5 минут простоя.</li>
-<li><strong>Кнопки удаления</strong>: исправлены подписи и добавлено удаление файлов (в Корзину) или скрытие из списка для локальных сканируемых моделей.</li>
+<li>Основные кнопки (<strong>Download</strong>, <strong>Add</strong>, <strong>Save</strong>, <strong>Apply</strong>, <strong>Use for Polishing</strong>) теперь имеют контрастный синий/зелёный фон и белый текст.</li>
+<li>Кнопки удаления (<strong>Delete</strong>, <strong>Clear Glossary</strong>) теперь чётко отображаются красным цветом с иконкой и рамкой.</li>
 </ul>
 ]]></description>
-            <enclosure url="https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.1/BOLABOL.dmg" length="33781461" type="application/octet-stream" sparkle:edSignature="3/As9DKj8QUonoIZSwfZ9aPtcTWf7ZYqPEX4EeBYsoZXh1UQCWswPXxRvl3rH1nI8TqFOPZAvcxzx2DGG1hOAA=="></enclosure>
+            <enclosure url="https://github.com/Pavan-Gopa/BOLABOL/releases/download/v1.1.2/BOLABOL.dmg" length="33781973" type="application/octet-stream" sparkle:edSignature="ZO464+5f/uFq+WO8YA3IOzCC5Tl8lInMJ1wN6LG7OqAlNHV5szigN/eAhrsITgxC0RW+EBe1WfnAWHSnT7GiCw=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: o/TYBGgR0zNqNfRgVGEFwh315o2GRif8jCNIbqISWggv4OhYUTS7HDcxDIzFshrJXHlMMu7W6C8ndk3ltoCpBw==
-length: 3356
+edSignature: qpgTr1w/pLVwUNiYHbRE+sdl4spXqiHp7P349UPxAI+O1klhmfWbffz1XrCn5ZFA8+WgPJ3K2WTvMw/rpuchBA==
+length: 2417
 -->

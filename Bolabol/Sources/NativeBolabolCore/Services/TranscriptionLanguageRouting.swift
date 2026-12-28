@@ -297,6 +297,7 @@ public enum TranscriptionSessionResolver {
         guard !model.capabilities.supportsAutoLanguageDetect
                 || model.backend == .whisperKitCoreML
                 || model.backend == .fluidAudioCoreML
+                || model.isMultilingualGigaAM
         else {
             return .unavailable(.invalidCapabilities(modelID: model.id))
         }
@@ -362,6 +363,17 @@ public enum TranscriptionSessionResolver {
                 legacyLanguageCode: legacyLanguageCode,
                 sourceLanguageOverride: sourceLanguageOverride
             )
+        )
+    }
+
+    public static func replacingGigaAMSource(
+        in plan: TranscriptionSessionPlan, with code: String
+    ) -> TranscriptionSessionResolution {
+        guard plan.model.isMultilingualGigaAM, case .asr = plan.operation else {
+            return .unavailable(.unsupportedOperation(modelID: plan.modelID))
+        }
+        return gigaAMSourcePlan(
+            model: plan.model, folderURL: plan.modelFolderURL, engineIdentity: plan.engineIdentity, override: code
         )
     }
 
@@ -510,41 +522,46 @@ public enum TranscriptionSessionResolver {
             return .unavailable(.translationUnsupported(modelID: model.id))
         }
 
-        guard verifiedGigaAMSources(for: model).contains("ru") else {
+        return gigaAMSourcePlan(
+            model: model, folderURL: folderURL, engineIdentity: engineIdentity,
+            override: snapshot.sourceLanguageOverride
+        )
+    }
+
+    /// Auto is a distinct trained slot. Never use the translation target to bias transcription.
+    private static func gigaAMSourcePlan(
+        model: TranscriptionModelDescriptor, folderURL: URL, engineIdentity: String, override: String?
+    ) -> TranscriptionSessionResolution {
+        let multi = model.isMultilingualGigaAM
+        let sources = multi
+            ? GigaAMVariant.languageSlots.filter { model.capabilities.supportedLanguageCodes.contains($0) }
+            : model.verifiedASRSourceChoices.filter { $0 == "ru" }
+        let defaultCode = multi ? "auto" : "ru"
+        guard sources.contains(defaultCode), model.capabilities.supportsAutoLanguageDetect == multi else {
             return .unavailable(.invalidCapabilities(modelID: model.id))
         }
-
-        if let rawOverride = snapshot.sourceLanguageOverride {
-            let override = normalizedLanguageCode(rawOverride)
-            guard override == "ru" else {
-                return .unavailable(
-                    .unsupportedSourceLanguage(
-                        modelID: model.id,
-                        requestedCode: override,
-                        supportedCodes: ["ru"]
-                    )
-                )
-            }
+        let code = override.map(normalizedLanguageCode) ?? defaultCode
+        guard sources.contains(code) else {
+            return .unavailable(
+                .unsupportedSourceLanguage(modelID: model.id, requestedCode: code, supportedCodes: sources)
+            )
         }
-
-        let route = TranscriptionLanguageRoute(
-            forcedLanguageCode: "ru",
-            translateToEnglish: false,
-            postASRTextTranslationTargetLanguageCode: nil
-        )
+        let forced = code == "auto" ? nil : code
         return .available(
             makePlan(
                 model: model,
                 folderURL: folderURL,
                 engineIdentity: engineIdentity,
-                operation: snapshot.operation,
-                languageMode: .fixed,
-                sourceChoices: ["ru"],
-                sourceCode: "ru",
-                requestedLanguageCode: "ru",
-                hudLanguageLabel: TranscriptionLanguageOption.hudLabel(for: "ru"),
-                languageControlEnabled: false,
-                route: route
+                operation: .asr,
+                languageMode: multi ? (forced == nil ? .auto : .switchable) : .fixed,
+                sourceChoices: sources,
+                sourceCode: forced,
+                requestedLanguageCode: code,
+                hudLanguageLabel: TranscriptionLanguageOption.hudLabel(for: code),
+                languageControlEnabled: multi,
+                route: TranscriptionLanguageRoute(
+                    forcedLanguageCode: forced, translateToEnglish: false, postASRTextTranslationTargetLanguageCode: nil
+                )
             )
         )
     }
@@ -659,12 +676,6 @@ public enum TranscriptionSessionResolver {
         for model: TranscriptionModelDescriptor
     ) -> [String] {
         model.capabilities.explicitSupportedLanguageCodes
-    }
-
-    private static func verifiedGigaAMSources(
-        for model: TranscriptionModelDescriptor
-    ) -> [String] {
-        model.capabilities.explicitSupportedLanguageCodes.filter { $0 == "ru" }
     }
 
     private static func normalizedPair(
@@ -815,7 +826,7 @@ public enum HUDLanguageMenuPolicy {
     /// The purpose of the language picker.
     public enum PickerPurpose: Equatable, Sendable {
         /// Explicit ASR source picker for Canary/GigaAM models.
-        /// Shows verified source languages only, no Auto.
+        /// Shows verified source languages, including Auto when the graph supports it.
         case explicitASRSource
         /// Target language picker for Whisper/Cloud/Auto.
         /// Shows Auto + complete 25-language target catalog.
@@ -879,9 +890,10 @@ public enum HUDLanguageMenuPolicy {
             case .canaryCoreML, .whisperKitCoreML, .fluidAudioCoreML:
                 codes = normalizedDistinctCodes(supportedSourceCodes)
             case .gigaAMCoreML:
-                codes = ["ru"]
+                // Legacy Russian-only callers omit the source list. Only v2 declares an Auto slot.
+                codes = supportedSourceCodes.contains("auto") ? normalizedDistinctCodes(supportedSourceCodes) : ["ru"]
             }
-            includesAutomatic = false
+            includesAutomatic = effectiveBackend == .gigaAMCoreML && supportedSourceCodes.contains("auto")
         case .targetLanguageSelection:
             codes = completeTargetCatalog
             includesAutomatic = true
@@ -894,7 +906,7 @@ public enum HUDLanguageMenuPolicy {
             case .canaryCoreML, .whisperKitCoreML, .fluidAudioCoreML:
                 selectable = codes.count > 1
             case .gigaAMCoreML:
-                selectable = false
+                selectable = includesAutomatic || codes.count > 1
             }
         case .targetLanguageSelection:
             selectable = true

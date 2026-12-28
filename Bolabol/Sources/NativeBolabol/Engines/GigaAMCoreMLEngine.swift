@@ -6,13 +6,7 @@ import NativeBolabolCore
 
 // MARK: - GigaAMCoreMLEngine
 
-/// Core ML engine for GigaAM v3 RNNT Russian ASR.
-///
-/// Spike constraints (authoritative):
-/// - RU only; HTK log-mel frontend; 16 kHz mono
-/// - VAD/chunks ≤ 30 s; reset RNNT state per chunk
-/// - Decode only true valid encoder frames; blank id 1024
-/// - No claims about WER/confidence/EN/multilingual/auto-detect
+/// GigaAM v3, v4 and Multilingual v2 share a 16 kHz HTK frontend and speech-aware chunking.
 actor GigaAMCoreMLEngine: TranscriptionEngine {
     nonisolated let id: String
     nonisolated let displayName: String
@@ -25,7 +19,8 @@ actor GigaAMCoreMLEngine: TranscriptionEngine {
         self.model = model
         self.modelFolderURL = modelFolderURL
         self.id = "gigaam-\(model.id)"
-        self.displayName = "GigaAM Core ML/ANE (\(model.displayName))"
+        self.displayName = model.isMultilingualGigaAM
+            ? "GigaAM Multilingual v2 · Core ML" : "GigaAM Core ML/ANE (\(model.displayName))"
     }
 
     // MARK: - TranscriptionEngine
@@ -35,9 +30,9 @@ actor GigaAMCoreMLEngine: TranscriptionEngine {
             throw GigaAMTranscriptionError.missingAudioFile
         }
 
-        _ = try resolveLanguage(request)
+        let language = try resolveLanguage(request)
 
-        try await ensureLoaded()
+        try ensureLoaded()
 
         let (samples, sampleRate) = try await loadAudioSamples(from: audioFileURL)
         guard !samples.isEmpty else {
@@ -57,11 +52,16 @@ actor GigaAMCoreMLEngine: TranscriptionEngine {
         let chunks = GigaAMSpeechAwareChunker.plan(samples: samples, configuration: chunkerConfig)
 
         var allTokens: [Int] = []
+        var boundaries = Set<Int>()
         let startedAt = Date()
 
         for chunk in chunks {
             let chunkSlice = samples[chunk.inferenceRange]
-            let tokens = try await decodeChunk(chunkSlice)
+            try Task.checkCancellation()
+            let tokens = try decodeChunk(chunkSlice, language: language)
+            if state?.formatted != nil, !allTokens.isEmpty, !tokens.isEmpty {
+                boundaries.insert(allTokens.count)
+            }
             GigaAMTokenOverlapMerger.merge(
                 into: &allTokens,
                 incoming: tokens,
@@ -70,7 +70,7 @@ actor GigaAMCoreMLEngine: TranscriptionEngine {
         }
 
         let elapsed = Date().timeIntervalSince(startedAt)
-        let text = state?.decode(tokens: allTokens) ?? ""
+        let text = state?.decode(tokens: allTokens, boundaries: boundaries) ?? ""
         guard !text.isEmpty else {
             throw GigaAMTranscriptionError.emptyResult
         }
@@ -86,9 +86,9 @@ actor GigaAMCoreMLEngine: TranscriptionEngine {
 
     // MARK: - Model Loading
 
-    private func ensureLoaded() async throws {
+    private func ensureLoaded() throws {
         if state == nil {
-            state = try await GigaAMState.load(from: modelFolderURL)
+            state = try GigaAMState.load(from: modelFolderURL, variant: GigaAMVariant(rawValue: model.id))
         }
     }
 
@@ -179,7 +179,7 @@ actor GigaAMCoreMLEngine: TranscriptionEngine {
         guard !supported.isEmpty else {
             throw GigaAMTranscriptionError.unsupportedLanguage("none configured")
         }
-        guard let language = request.forcedLanguageCode else {
+        guard let language = request.forcedLanguageCode ?? (model.isMultilingualGigaAM ? "auto" : nil) else {
             throw GigaAMTranscriptionError.unsupportedLanguage("nil (explicit language required)")
         }
         guard supported.contains(language) else {
@@ -209,7 +209,7 @@ actor GigaAMCoreMLEngine: TranscriptionEngine {
 
     // MARK: - RNNT Decode
 
-    private func decodeChunk(_ samples: ArraySlice<Float>) async throws -> [Int] {
+    private func decodeChunk(_ samples: ArraySlice<Float>, language: String) throws -> [Int] {
         guard let state = state else {
             throw GigaAMTranscriptionError.modelNotLoaded
         }
@@ -220,7 +220,11 @@ actor GigaAMCoreMLEngine: TranscriptionEngine {
             throw GigaAMTranscriptionError.emptyAudio
         }
 
-        // Encoder
+        if let formatted = state.formatted {
+            return try formatted.decode(features: extracted.features, frames: extracted.validFrames, language: language)
+        }
+
+        // v3 Encoder
         guard let encoded = try state.runEncoder(features: extracted.features) else {
             throw GigaAMTranscriptionError.encoderFailed
         }
@@ -246,6 +250,7 @@ private final class GigaAMState {
     let joint: MLModel
     let vocab: [Int: String]
     let frontend: GigaAMMelFrontend
+    let formatted: GigaAMFormattedDecoder?
     let blankID = 1024
 
     init(
@@ -253,16 +258,18 @@ private final class GigaAMState {
         predictor: MLModel,
         joint: MLModel,
         vocab: [Int: String],
-        frontend: GigaAMMelFrontend
+        frontend: GigaAMMelFrontend,
+        formatted: GigaAMFormattedDecoder? = nil
     ) {
         self.encoder = encoder
         self.predictor = predictor
         self.joint = joint
         self.vocab = vocab
         self.frontend = frontend
+        self.formatted = formatted
     }
 
-    static func load(from root: URL) async throws -> GigaAMState {
+    static func load(from root: URL, variant: GigaAMVariant?) throws -> GigaAMState {
         let config = MLModelConfiguration()
         config.computeUnits = .cpuAndNeuralEngine
 
@@ -274,11 +281,42 @@ private final class GigaAMState {
             return try MLModel(contentsOf: url, configuration: config)
         }
 
+        if let variant {
+            let prefix = GigaAMPackage(variant: variant).prefix
+            let vocab = try GigaAMFormattedDecoder.vocabulary(
+                root.appendingPathComponent("tokens.json"), variant: variant
+            )
+            config.computeUnits = variant == .russian ? .cpuAndNeuralEngine : .cpuAndGPU
+            let encoder = try load(prefix + "Encoder")
+            config.computeUnits = .cpuOnly
+            let predictor = try load(prefix + "DecoderStep")
+            let joint = try load(prefix + "JointStep")
+            return GigaAMState(
+                encoder: encoder, predictor: predictor, joint: joint, vocab: vocab,
+                frontend: try GigaAMMelFrontend(windowFrames: 2999),
+                formatted: GigaAMFormattedDecoder(
+                    variant: variant, encoder: encoder, predictor: predictor, joint: joint
+                )
+            )
+        }
+
         let encoder = try load("Encoder")
         let predictor = try load("Predictor")
         let joint = try load("JointDecision")
 
-        // vocab.txt
+        let vocab = try loadV3Vocabulary(from: root)
+        let frontend = try GigaAMMelFrontend()
+
+        return GigaAMState(
+            encoder: encoder,
+            predictor: predictor,
+            joint: joint,
+            vocab: vocab,
+            frontend: frontend
+        )
+    }
+
+    private static func loadV3Vocabulary(from root: URL) throws -> [Int: String] {
         let vocabURL = root.appendingPathComponent("vocab.txt")
         guard FileManager.default.fileExists(atPath: vocabURL.path) else {
             throw GigaAMTranscriptionError.missingModelFile("vocab.txt")
@@ -296,16 +334,7 @@ private final class GigaAMState {
                 vocab[id] = piece
             }
         }
-
-        let frontend = try GigaAMMelFrontend()
-
-        return GigaAMState(
-            encoder: encoder,
-            predictor: predictor,
-            joint: joint,
-            vocab: vocab,
-            frontend: frontend
-        )
+        return vocab
     }
 
     func runEncoder(features: MLMultiArray) throws -> MLMultiArray? {
@@ -390,9 +419,17 @@ private final class GigaAMState {
         return result
     }
 
-    func decode(tokens: [Int]) -> String {
-        let pieces = tokens.compactMap { vocab[$0] }.filter { !$0.hasPrefix("<") }
-        return pieces.joined()
+    func decode(tokens: [Int], boundaries: Set<Int>) -> String {
+        var pieces = ""
+        for (index, token) in tokens.enumerated() {
+            guard let piece = vocab[token], !piece.hasPrefix("<") else { continue }
+            if boundaries.contains(index), let last = pieces.last, ".!?…".contains(last),
+                let first = piece.first, first.isLetter || first.isNumber {
+                pieces += " "
+            }
+            pieces += piece
+        }
+        return pieces
             .replacingOccurrences(of: "▁", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -405,14 +442,15 @@ private final class GigaAMMelFrontend {
     let nFFT = 320
     let hopLength = 160
     let melBins = 64
-    let windowFrames = 3_000
+    let windowFrames: Int
     let windowSamples = 480_000
 
     private let dftSetup: vDSP_DFT_Setup
     private let hannWindow: [Float]
     private let filterbank: [Float]
 
-    init() throws {
+    init(windowFrames: Int = 3000) throws {
+        self.windowFrames = windowFrames
         guard let setup = vDSP_DFT_zrop_CreateSetup(nil, vDSP_Length(320), vDSP_DFT_Direction(rawValue: 1)!) else {
             throw GigaAMTranscriptionError.frontendFailed("FFT setup failed")
         }
@@ -463,7 +501,7 @@ private final class GigaAMMelFrontend {
         var power = [Float](repeating: 0, count: nFFT / 2 + 1)
         var mel = [Float](repeating: 0, count: melBins)
 
-        // The encoder input is fixed at 3000 columns, but only valid frames
+        // The encoder input has a fixed column count, but only valid frames
         // need frontend work. The remaining columns retain the log-floor value
         // produced by the contract's zero-padded audio.
         for time in 0..<validFrames {
@@ -556,7 +594,7 @@ private final class GigaAMMelFrontend {
 
 // MARK: - MLMultiArray Helpers
 
-private func makeFloatArray(shape: [Int], values: [Float]) throws -> MLMultiArray {
+func makeFloatArray(shape: [Int], values: [Float]) throws -> MLMultiArray {
     let expected = shape.reduce(1, *)
     guard values.count == expected else {
         throw GigaAMTranscriptionError.arrayShapeMismatch
@@ -567,7 +605,7 @@ private func makeFloatArray(shape: [Int], values: [Float]) throws -> MLMultiArra
     return array
 }
 
-private func makeIntArray(shape: [Int], values: [Int]) throws -> MLMultiArray {
+func makeIntArray(shape: [Int], values: [Int]) throws -> MLMultiArray {
     let expected = shape.reduce(1, *)
     guard values.count == expected else {
         throw GigaAMTranscriptionError.arrayShapeMismatch
@@ -668,9 +706,9 @@ internal enum GigaAMTranscriptionError: LocalizedError, Equatable {
         case .invalidModelConfig:
             "The GigaAM model configuration is invalid. Re-download the model."
         case .unsupportedLanguage(let code):
-            "GigaAM supports Russian only. '\(code)' is not supported."
+            "The selected GigaAM model does not support '\(code)'."
         case .translationUnsupported:
-            "GigaAM transcribes Russian speech only and cannot translate to English."
+            "GigaAM transcribes speech. Use a text translator for translation."
         case .encoderFailed:
             "GigaAM encoder failed. Check that the model is complete."
         case .frontendFailed(let detail):

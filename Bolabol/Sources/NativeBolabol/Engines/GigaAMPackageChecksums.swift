@@ -1,0 +1,73 @@
+// SHA-256 of the two pinned Core ML exports. No remote scripts or repository globs.
+extension GigaAMPackage {
+    var checksums: [String: String] {
+        switch variant {
+        case .russian:
+            [
+                "GigaAMv4DecoderStep.mlpackage/Data/com.apple.CoreML/model.mlmodel":
+                    "6c38066ce00c07e8f7b09204b62dfd0a7a377d59d1c98b8a8bba3791951c9e4b",
+                "GigaAMv4DecoderStep.mlpackage/Data/com.apple.CoreML/weights/weight.bin":
+                    "b31da45fb56c79e1b9cb2d39ff63ef907e8eb8d554f21f5506e9bf8ed8f24b46",
+                "GigaAMv4DecoderStep.mlpackage/Manifest.json":
+                    "17318ef018cd07c2f0e3846df372cb71ffb26428e3900a011372ab292b843395",
+                "GigaAMv4Encoder.mlpackage/Data/com.apple.CoreML/model.mlmodel":
+                    "8a7ccad1d408d7bd0abf1cb33ea4230cb42e5907792f63e1a82f87f5f2dcc695",
+                "GigaAMv4Encoder.mlpackage/Data/com.apple.CoreML/weights/weight.bin":
+                    "4b603bf7fd65eb51f271b4104afcf6345ec6f3c46fc559cb4551a9cd4e9fd6f8",
+                "GigaAMv4Encoder.mlpackage/Manifest.json":
+                    "0630272118ee26be7fcdc12f25ee31ad03b9ed736fccef2ace635fb176894a00",
+                "GigaAMv4JointStep.mlpackage/Data/com.apple.CoreML/model.mlmodel":
+                    "37ba1347756fa1c3f248b8eb8490ac05f7b07b1c3852aa4d5ba6d859867054a2",
+                "GigaAMv4JointStep.mlpackage/Data/com.apple.CoreML/weights/weight.bin":
+                    "504e10d0822ad73a34702686a08dca7851a3cced785a986521377a12042846dd",
+                "GigaAMv4JointStep.mlpackage/Manifest.json":
+                    "1ae2246d802402d8edff4c3e9c0afe697f3b8e24c54d1c90287ecd7bd84c1cf0",
+                "LICENSE":
+                    "f00de6715714c7a63d08639cdbfaa40224eefc407302614bd19f1a8b98c875aa",
+                "model_info.json":
+                    "0d50456641f456c447b8923a02113ebe737c3914744a1946fc8ecb2a1b9ce854",
+                "tokens.json":
+                    "378b4f20614bff4a70560d1b2b434a78a4d2e38dca24b4a80d8765149acf061d"
+            ]
+        case .multilingual:
+            [
+                "GigaAMMultilingualDecoderStep.mlmodelc/analytics/coremldata.bin":
+                    "ad9380721dc7348f377c5bce38dbb1b1a21ef536f29b74c769e33f6a4199c920",
+                "GigaAMMultilingualDecoderStep.mlmodelc/coremldata.bin":
+                    "04932083a2273bbd174e50a3a110f34775cbb0702fd45690de3d57a1030e0e42",
+                "GigaAMMultilingualDecoderStep.mlmodelc/metadata.json":
+                    "529877aa0fe9796154c70db73088b43d84f721d3406a76fdd0918e2937f38cf6",
+                "GigaAMMultilingualDecoderStep.mlmodelc/model.mil":
+                    "5df202d0925cbe428177198ef424d9b334643b0a17a42cedf7d890a3b28fe555",
+                "GigaAMMultilingualDecoderStep.mlmodelc/weights/weight.bin":
+                    "89c43903bd7668fb7e4c6e93299462fe46e49b94df772287a6358ec46411fee0",
+                "GigaAMMultilingualEncoder.mlmodelc/analytics/coremldata.bin":
+                    "2f310ba8c45f7276195d1cc18651eee2d046c9e7d6ff6b32a2abae5b1a34bfd4",
+                "GigaAMMultilingualEncoder.mlmodelc/coremldata.bin":
+                    "c75bd3c745f72b830b8d2d18b3b1379fce303cef392a23a5aea617531a4e0548",
+                "GigaAMMultilingualEncoder.mlmodelc/metadata.json":
+                    "12460939ddbce89c52d77da21c145577ee4c0bf65c9729b0bc513bf563b3451e",
+                "GigaAMMultilingualEncoder.mlmodelc/model.mil":
+                    "5ee9299817b280ce96a27b7cc256ff199c9405ec5235181471240fcebadf4ac0",
+                "GigaAMMultilingualEncoder.mlmodelc/weights/weight.bin":
+                    "55f9404fa11479c234ddc884b5ea31268d10e34c8b8db7c7690d2d9deff77b93",
+                "GigaAMMultilingualJointStep.mlmodelc/analytics/coremldata.bin":
+                    "40a5c154831b1020fdaa1658c635ca65c627a02ba522018ccfc90f9b54cdf833",
+                "GigaAMMultilingualJointStep.mlmodelc/coremldata.bin":
+                    "95d70fabf22e6c49d40117a9ad664a5dcf6ed666ca8fe63750a75eafc1b42adc",
+                "GigaAMMultilingualJointStep.mlmodelc/metadata.json":
+                    "68396f9fc6e814f2335f5a92ead51fcbb0b3d19e27406e57f7fcec8923b45411",
+                "GigaAMMultilingualJointStep.mlmodelc/model.mil":
+                    "15dd0586113e0acc0539a73e6cc38ffabea470cb69b128d32ccb31d9e42a7e91",
+                "GigaAMMultilingualJointStep.mlmodelc/weights/weight.bin":
+                    "0675042d1346b0c3135a9f73950b3e80b8ab92197b1acfafa8da60e15321c204",
+                "LICENSE":
+                    "d02ed0afc408cb4ed5eb34b233096ad8c3db8b6751cd9385276a6725dbf92925",
+                "model_info.json":
+                    "975e9414d7a1f66f2e3f88c3f736b31e7ae9988121d10b85d72f5b3180ef4238",
+                "tokens.json":
+                    "bb6d45fe0d6d5c3c5df0fb1a07c654b54039d4c664da84c347b8314b37d5b7e5"
+            ]
+        }
+    }
+}

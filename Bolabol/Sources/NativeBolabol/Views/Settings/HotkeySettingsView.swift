@@ -254,20 +254,31 @@ struct HotkeySettingsView: View {
                             if let activeCoreMLSession {
                                 switch activeCoreMLSession {
                                 case .available(let session):
-                                    let sourceText = session.plan.sourceLanguageChoices
-                                        .map(LanguagePickerOrder.displayName(for:))
-                                        .joined(separator: " / ")
-                                    LabeledContent(
-                                        generalSettingsStore.text(.resolvedLanguage),
-                                        value: sourceText
-                                    )
-                                    Text(generalSettingsStore.formattedText(
-                                        .localModelsNoAutomaticLanguageNotice,
-                                        generalSettingsStore.text(.localModelsLanguageModesHelpPath)
-                                    ))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .fixedSize(horizontal: false, vertical: true)
+                                    if session.plan.model.isMultilingualGigaAM {
+                                        Picker(
+                                            generalSettingsStore.text(.transcriptionLanguage), selection: $gigaAMSource
+                                        ) {
+                                            Text(generalSettingsStore.text(.autoDetect)).tag("auto")
+                                            ForEach(session.plan.model.verifiedASRSourceChoices, id: \.self) { code in
+                                                Text(LanguagePickerOrder.displayName(for: code)).tag(code)
+                                            }
+                                        }
+                                    } else {
+                                        let sourceText = session.plan.sourceLanguageChoices
+                                            .map(LanguagePickerOrder.displayName(for:))
+                                            .joined(separator: " / ")
+                                        LabeledContent(
+                                            generalSettingsStore.text(.resolvedLanguage),
+                                            value: sourceText
+                                        )
+                                        Text(generalSettingsStore.formattedText(
+                                            .localModelsNoAutomaticLanguageNotice,
+                                            generalSettingsStore.text(.localModelsLanguageModesHelpPath)
+                                        ))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
                                 case .unavailable(let reason):
                                     Text(unavailableMessage(for: reason))
                                         .font(.caption)
@@ -511,6 +522,8 @@ struct HotkeySettingsView: View {
             set: { transcriptionModelStore.setLanguageSelectionTag($0) }
         )
     }
+
+    @AppStorage("transcription.gigaAMSource") private var gigaAMSource = "auto"
 
     private var activeCoreMLSession: TranscriptionEngineSessionResolution? {
         guard let model = transcriptionModelStore.activeModel,

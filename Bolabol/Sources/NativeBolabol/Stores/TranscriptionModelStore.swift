@@ -217,7 +217,6 @@ final class TranscriptionModelStore: ObservableObject {
     func reconcileModelStates() {
         settings.resetInterruptedDownloads()
         for model in catalog.models {
-            let state = settings.installationState(for: model.id)
             // If a model folder already exists on disk (e.g. after a
             // partial download was interrupted), restore the downloaded
             // state from the file system instead of demanding a new download.
@@ -486,6 +485,9 @@ final class TranscriptionModelStore: ObservableObject {
         at directory: URL,
         for model: TranscriptionModelDescriptor
     ) -> Bool {
+        if let variant = GigaAMVariant(rawValue: model.id) {
+            return GigaAMPackage(variant: variant).isComplete(at: directory)
+        }
         var isDir: ObjCBool = false
         guard fileManager.fileExists(atPath: directory.path, isDirectory: &isDir), isDir.boolValue else {
             return false
@@ -542,6 +544,13 @@ final class TranscriptionModelStore: ObservableObject {
         destination: URL,
         progressHandler: @escaping @Sendable (Double) -> Void
     ) async throws -> URL {
+        if let variant = GigaAMVariant(rawValue: model.id) {
+            return try await GigaAMPackage(variant: variant).install(
+                at: destination, progress: progressHandler
+            ) { [urlSession] url in
+                try await PinnedModelPackage.download(url, using: urlSession)
+            }
+        }
         switch model.installSource {
         case .huggingFace(let repoID):
             return try await downloadHuggingFaceModel(

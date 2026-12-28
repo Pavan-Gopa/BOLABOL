@@ -577,7 +577,7 @@ struct MaxSessionResolverMatrix {
     @Test("Every catalog model resolves available under valid ASR conditions")
     func allCatalogModelsResolve() throws {
         let catalog = TranscriptionModelCatalog.nativeWhisperKit
-        #expect(catalog.models.count == 10)
+        #expect(catalog.models.count == 12)
         for model in catalog.models {
             let primary = model.backend == .gigaAMCoreML ? "ru" : "en"
             let resolution = TranscriptionSessionResolver.resolve(

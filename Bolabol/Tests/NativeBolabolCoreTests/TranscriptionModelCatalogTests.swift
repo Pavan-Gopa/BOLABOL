@@ -88,7 +88,9 @@ func nativeTranscriptionCatalogUsesExpectedModelOrder() {
         "whisperkit-large-v3-full",
         "canary-180m-flash-coreml",
         "canary-1b-v2-coreml",
-        "gigaam-v3-rnnt-coreml"
+        "gigaam-v3-rnnt-coreml",
+        "gigaam-v4-e2e-rnnt-coreml",
+        "gigaam-multilingual-v2-e2e-rnnt-int8-coreml"
     ])
 }
 
@@ -207,7 +209,9 @@ func nativeTranscriptionCatalogKeepsNoGoCanarySourcesOutOfGoEntries() throws {
     let goIDs = [
         "canary-180m-flash-coreml",
         "canary-1b-v2-coreml",
-        "gigaam-v3-rnnt-coreml"
+        "gigaam-v3-rnnt-coreml",
+        "gigaam-v4-e2e-rnnt-coreml",
+        "gigaam-multilingual-v2-e2e-rnnt-int8-coreml"
     ]
 
     for id in goIDs {
@@ -247,7 +251,9 @@ func nativeTranscriptionCatalogPreservesExistingWhisperKitAndFluidAudioDescripto
     let goIDs = Set([
         "canary-180m-flash-coreml",
         "canary-1b-v2-coreml",
-        "gigaam-v3-rnnt-coreml"
+        "gigaam-v3-rnnt-coreml",
+        "gigaam-v4-e2e-rnnt-coreml",
+        "gigaam-multilingual-v2-e2e-rnnt-int8-coreml"
     ])
     let existing = catalog.models.filter { !goIDs.contains($0.id) }
 

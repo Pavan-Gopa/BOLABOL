@@ -239,7 +239,8 @@ final class TranscriptionEngineStore: ObservableObject {
             model: activeModel.model,
             modelFolderURL: activeModel.modelFolderURL
         )
-        gigaAMEngines[cacheKey] = engine
+        // An ongoing session retains its engine. Release the previous idle weights.
+        gigaAMEngines = [cacheKey: engine]
         return engine
     }
 

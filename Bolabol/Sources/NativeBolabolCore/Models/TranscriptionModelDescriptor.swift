@@ -362,6 +362,7 @@ public enum ModelInstallSource: Equatable, Sendable, Codable {
 
     /// Relative storage subpath under SharedModelsRoot per plan §2.3.
     public var relativeStorageSubpath: String {
+        if let variant = GigaAMVariant(rawValue: id) { return variant.folder }
         switch id {
         case "canary-1b-v2-coreml":
             return "canary/1b-v2"
@@ -663,11 +664,62 @@ public extension TranscriptionModelCatalog {
                     isRecommendedForPrimaryRU: true,
                     isRecommendedForEnDeFrEs: false
                 )
-            )
+            ),
+            GigaAMVariant.russian.descriptor,
+            GigaAMVariant.multilingual.descriptor
         ]
     )
     } catch {
         fatalError("Native WhisperKit catalog has duplicate model IDs: \(error)")
     }
 }()
+}
+
+/// Core ML exports with a shared formatted RNN-T head. The v3 graph uses a separate contract.
+public enum GigaAMVariant: String, Sendable, CaseIterable {
+    case russian = "gigaam-v4-e2e-rnnt-coreml"
+    case multilingual = "gigaam-multilingual-v2-e2e-rnnt-int8-coreml"
+
+    /// Positions are the trained language slots in the multilingual encoder.
+    public static let languageSlots = [
+        "auto", "ru", "en", "kk", "ky", "uz", "be", "fr", "es", "ba", "ka",
+        "hy", "ro", "tk", "az", "tg", "de", "it", "nl", "pl", "pt", "tt"
+    ]
+
+    public var folder: String {
+        self == .russian ? "gigaam/v4-e2e" : "gigaam/multilingual-v2-e2e-int8"
+    }
+
+    public var descriptor: TranscriptionModelDescriptor {
+        let multi = self == .multilingual
+        return TranscriptionModelDescriptor(
+            id: rawValue,
+            displayName: multi ? "GigaAM Multilingual v2" : "GigaAM v4",
+            modelName: rawValue,
+            modelRepositoryID: "smkrv/\(rawValue)",
+            backend: .gigaAMCoreML,
+            languageSupport: .multilingual,
+            downloadSize: multi ? "~843 MB" : "~483 MB",
+            badge: multi ? "INT8" : "FP16",
+            description: multi
+                ? "Offline speech recognition in 21 languages with automatic language selection and punctuation."
+                : "Offline Russian speech recognition with punctuation and capitalization.",
+            accuracy: 5,
+            speed: multi ? 3 : 5,
+            capabilities: ASRModelCapabilities(
+                supportsAutoLanguageDetect: multi,
+                supportedLanguageCodes: multi ? Self.languageSlots : ["ru"],
+                maxChunkSeconds: 30,
+                minOSVersion: .init(majorVersion: 15),
+                approxDownloadBytes: multi ? 842_697_768 : 483_143_815,
+                isRecommendedForPrimaryRU: !multi
+            )
+        )
+    }
+}
+
+extension TranscriptionModelDescriptor {
+    public var isMultilingualGigaAM: Bool {
+        backend == .gigaAMCoreML && id == GigaAMVariant.multilingual.rawValue
+    }
 }

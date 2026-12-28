@@ -49,6 +49,7 @@ struct AudioInputDevice: Equatable, Identifiable {
         let devices = ids.compactMap { deviceID -> AudioInputDevice? in
             guard deviceID != kAudioObjectUnknown,
                 numberProperty(deviceID, kAudioDevicePropertyDeviceIsAlive) == 1,
+                numberProperty(deviceID, kAudioDevicePropertyIsHidden) != 1,
                 let uid = stringProperty(deviceID, kAudioDevicePropertyDeviceUID),
                 let name = stringProperty(deviceID, kAudioObjectPropertyName)
             else { return nil }
@@ -106,9 +107,11 @@ struct AudioInputInventory: Equatable {
 
     init(devices: [AudioInputDevice] = [], defaultID: AudioDeviceID? = nil) {
         self.defaultID = defaultID
-        // Identical capture cards can report the same name. Use UID order so
-        // the labels do not depend on the order in which Core Audio lists them.
-        let sorted = devices.sorted { $0.name == $1.name ? $0.id < $1.id : $0.name < $1.name }
+        // AVAudioEngine creates a temporary, process-local aggregate for its
+        // default route. It reports IsHidden == 0 but is not a reusable input.
+        let sorted = devices.filter { !$0.id.hasPrefix("CADefaultDeviceAggregate-") }
+            .sorted { $0.name == $1.name ? $0.id < $1.id : $0.name < $1.name }
+        // Disambiguate matching names in UID order, independent of discovery order.
         let counts = Dictionary(grouping: sorted, by: \.name)
         var indices = [String: Int]()
         self.devices = sorted.map { device in

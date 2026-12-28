@@ -65,6 +65,17 @@ struct AudioInputSelectionTests {
         #expect(recorder.errorMessage == nil)
     }
 
+    @Test("The temporary engine route is excluded while a user aggregate stays selectable")
+    func aggregateInputs() {
+        let temporary = AudioInputDevice(
+            id: "CADefaultDeviceAggregate-123-0", deviceID: 9, name: "Default", channelCount: 2
+        )
+        let custom = AudioInputDevice(id: "user-aggregate", deviceID: 10, name: "Studio", channelCount: 8)
+        let inputs = AudioInputInventory(devices: [temporary, custom], defaultID: custom.deviceID)
+        #expect(inputs.devices == [custom])
+        #expect(inputs.systemDefault == custom)
+    }
+
     @Test("Identical names have distinct labels independent of discovery order")
     func duplicateNames() {
         let other = AudioInputDevice(id: "other", deviceID: 3, name: card.name, channelCount: 2)
